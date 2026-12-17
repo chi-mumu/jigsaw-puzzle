@@ -346,7 +346,8 @@
     font-family:"Zen Maru Gothic",sans-serif; font-weight:900; font-size:17px;
     padding:13px 12px; min-height:54px;
   }
-  .modal .btns .btn-icon{width:24px; height:24px; flex:none}
+  .modal .btns .btn-icon{display:block; width:24px; height:24px; flex:none}
+  .modal .btns .btn-icon[hidden]{display:none}
   .modal .btns .btn-ghost{background:var(--surface); color:var(--blue-dark)}
   /* Short landscape screens (phone turned sideways): picture on the left,
      できた！ / time / buttons stacked on the right, all inside the screen. */
@@ -2314,7 +2315,10 @@ function setModalButton(btn, text, icon){
   btn.hidden = !text;
   btn.querySelector(".btn-label").textContent = text || "";
   btn.querySelectorAll(".btn-icon").forEach(function(svg){
-    svg.hidden = svg.getAttribute("data-icon") !== icon;
+    /* SVG elements do not reflect the hidden IDL property in Safari,
+       so toggle the attribute itself or the icon stays display:none. */
+    if (svg.getAttribute("data-icon") === icon) svg.removeAttribute("hidden");
+    else svg.setAttribute("hidden", "");
   });
 }
 function openModal(opts){
