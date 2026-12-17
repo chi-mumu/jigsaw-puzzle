@@ -252,7 +252,7 @@
   .cloud-box{border:2px solid var(--line); border-radius:16px; padding:14px 16px; background:var(--surface)}
   .cloud-status{margin:0; font-size:15px; font-weight:700; line-height:1.6; overflow-wrap:anywhere}
   .cloud-email-row{display:flex; flex-wrap:wrap; gap:10px; margin-top:12px}
-  .cloud-email-row input{
+  .cloud-box input{
     flex:1 1 220px; min-height:48px; border:2px solid var(--line); border-radius:12px;
     padding:10px 14px; font:inherit; font-size:16px; color:var(--ink); background:#ffffff;
   }
@@ -264,6 +264,7 @@
   .cloud-box button:disabled{background:#dff2fb; border-color:var(--line); color:var(--muted); cursor:default}
   .cloud-msg{margin:12px 0 0; font-size:13.5px; line-height:1.65; color:var(--muted)}
   .cloud-msg.error{color:#b3261e; font-weight:700}
+  .cloud-hint{margin:10px 0 0; font-size:13px; line-height:1.6; color:var(--muted)}
   .long-press-btn{position:relative; overflow:hidden; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none}
   .long-press-btn::after{
     content:""; position:absolute; left:0; right:0; bottom:0; height:0;
@@ -407,19 +408,28 @@
     <section aria-labelledby="h-cloud" id="cloudSection">
       <h2 id="h-cloud">クラウド同期</h2>
       <div class="cloud-box">
-        <p class="cloud-status" id="cloudStatus">未ログインです。メールアドレスに届くリンクでログインすると、追加した画像がスマホとiPadで共有されます。</p>
+        <p class="cloud-status" id="cloudStatus">未ログインです。メールアドレスとパスワード、またはメールに届くリンクでログインすると、追加した画像がスマホとiPadで共有されます。</p>
         <form class="cloud-email-row" id="cloudLoginForm">
           <label class="sr-only" for="cloudEmail">メールアドレス</label>
           <input type="email" id="cloudEmail" inputmode="email" autocomplete="email" placeholder="メールアドレス" />
-          <button type="submit" class="btn-primary" id="cloudSendBtn">メールリンクを送る</button>
+          <label class="sr-only" for="cloudPassword">パスワード</label>
+          <input type="password" id="cloudPassword" autocomplete="current-password" placeholder="パスワード" />
+          <button type="submit" class="btn-primary" id="cloudPasswordBtn">パスワードでログイン</button>
+          <button type="button" class="btn-secondary" id="cloudSendBtn">メールリンクを送る</button>
         </form>
         <div class="cloud-actions" id="cloudActions" hidden>
           <button type="button" class="btn-secondary" id="cloudSyncBtn">今すぐ同期</button>
           <button type="button" class="btn-secondary" id="cloudLogoutBtn">ログアウト</button>
         </div>
+        <form class="cloud-email-row" id="cloudSetPasswordForm" hidden>
+          <label class="sr-only" for="cloudNewPassword">新しいパスワード</label>
+          <input type="password" id="cloudNewPassword" autocomplete="new-password" placeholder="新しいパスワード（8文字以上）" />
+          <button type="submit" class="btn-secondary" id="cloudSetPasswordBtn">パスワードを設定</button>
+        </form>
+        <p class="cloud-hint" id="cloudPasswordHint" hidden>パスワードを設定すると、iPadでは同じメールアドレスとパスワードだけでログインできます（メールリンク不要）。</p>
         <p class="cloud-msg" id="cloudMsg" role="status" aria-live="polite" hidden></p>
       </div>
-      <p class="note">ログインすると、追加した画像がクラウド（Supabase）に保存され、スマホで追加した画像がiPadにも表示されます。プリセット画像はログインなしで遊べます。同期した画像は端末内にも保存されるので、オフラインでも表示できます。メールのリンクは、この画面を開いているのと同じブラウザで開いてください。</p>
+      <p class="note">ログインすると、追加した画像がクラウド（Supabase）に保存され、スマホで追加した画像がiPadにも表示されます。プリセット画像はログインなしで遊べます。同期した画像は端末内にも保存されるので、オフラインでも表示できます。メールのリンクは、この画面を開いているのと同じブラウザで開いてください。パスワードを設定しておくと、ほかの端末ではメールアドレスとパスワードだけでログインできます。</p>
     </section>
 
     <section aria-labelledby="h-count">
@@ -1984,7 +1994,7 @@ window.addEventListener("pagehide", function(){
 });
 
 /* ============================== cloud sync (Supabase) ============================== */
-/* Email magic-link sign-in + Storage sync of added images, via the Supabase
+/* Email magic-link / password sign-in + Storage sync of added images, via the Supabase
    REST APIs directly (no library to load, so presets keep working offline
    and signed out). Each image is stored as <user-id>/<image-id>.jpg plus a
    small <image-id>.json sidecar with its name/aspect. Downloaded images are
@@ -1993,6 +2003,7 @@ window.addEventListener("pagehide", function(){
 var cloudSession = null; /* {accessToken, refreshToken, expiresAt, userId, email} */
 var cloudState = "signed-out"; /* signed-out | syncing | synced | error */
 var cloudLastSyncAt = 0, syncInFlight = null;
+var refreshInFlight = null, refreshInFlightFor = null, refreshTimer = null;
 var cloudMsgText = "", cloudMsgError = false;
 var authCallback = null; /* "login" | "error" when returning from a magic link */
 
@@ -2004,16 +2015,23 @@ function fmtClock(ts){
 function friendlyCloudError(err){
   var msg = (err && err.message) || "";
   if (!navigator.onLine) return "オフラインのため接続できませんでした。オンラインになったら自動で同期します。";
+  if (/failed to fetch|network|load failed/i.test(msg))
+    return "通信できませんでした。ログイン状態は保持されています。オンラインになったら自動で同期します。";
   if (/bucket not found/i.test(msg)) return "保存先バケット「" + SUPABASE_BUCKET + "」が見つかりません。Supabaseの設定を確認してください。";
   if (/row-level security|violates|permission|not authorized|unauthorized/i.test(msg))
     return "権限エラーです。SupabaseのStorageポリシー設定を確認してください。";
+  if (/invalid login credentials/i.test(msg))
+    return "メールアドレスまたはパスワードが違います。パスワードをまだ設定していない場合は、ログイン済みの端末で先に設定してください。";
+  if (/password/i.test(msg))
+    return "パスワードが条件を満たしていません。8文字以上で、推測されにくいものにしてください。";
   if (/rate limit|only request this after/i.test(msg))
     return "短い間隔で何度も送信できません。少し待ってからもう一度お試しください。";
   return msg || "接続できませんでした。時間をおいてもう一度お試しください。";
 }
 function updateCloudUI(){
   var status = $("cloudStatus"), form = $("cloudLoginForm"),
-      actions = $("cloudActions"), msg = $("cloudMsg"), btn = $("cloudBtn");
+      actions = $("cloudActions"), msg = $("cloudMsg"), btn = $("cloudBtn"),
+      setPwForm = $("cloudSetPasswordForm"), pwHint = $("cloudPasswordHint");
   if (!status) return;
   if (cloudSession){
     status.textContent = "ログイン中: " + (cloudSession.email || "") +
@@ -2021,10 +2039,14 @@ function updateCloudUI(){
         : cloudLastSyncAt ? "（最終同期 " + fmtClock(cloudLastSyncAt) + "）" : "");
     form.hidden = true;
     actions.hidden = false;
+    if (setPwForm) setPwForm.hidden = false;
+    if (pwHint) pwHint.hidden = false;
   } else {
-    status.textContent = "未ログインです。メールアドレスに届くリンクでログインすると、追加した画像がスマホとiPadで共有されます。";
+    status.textContent = "未ログインです。メールアドレスとパスワード、またはメールに届くリンクでログインすると、追加した画像がスマホとiPadで共有されます。";
     form.hidden = false;
     actions.hidden = true;
+    if (setPwForm) setPwForm.hidden = true;
+    if (pwHint) pwHint.hidden = true;
   }
   msg.hidden = !cloudMsgText;
   msg.textContent = cloudMsgText;
@@ -2078,6 +2100,7 @@ function jsonHeaders(){ return { "Content-Type": "application/json" }; }
 function saveSession(){
   if (cloudSession) idbPut("kv", { key:"supabase-session", value:cloudSession }).catch(function(){});
   else idbDelete("kv", "supabase-session").catch(function(){});
+  scheduleSessionRefresh();
 }
 function clearSession(){
   cloudSession = null;
@@ -2085,6 +2108,37 @@ function clearSession(){
   cloudLastSyncAt = 0;
   saveSession();
   updateCloudUI();
+}
+/* Only a definitive rejection from the refresh grant itself (e.g.
+   invalid_grant) ends the session. Network errors and 5xx responses are
+   transient: the saved session is kept and refresh is retried later. */
+function isDefinitiveAuthError(err){
+  return !!err && (err.status === 400 || err.status === 401 || err.status === 403);
+}
+function sessionExpiredError(){
+  return new Error("ログインの有効期限が切れました。もう一度ログインしてください。");
+}
+/* Refresh shortly before the access token expires while the page is open,
+   so a long-lived page never presents an expired token. */
+function scheduleSessionRefresh(){
+  if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
+  if (!cloudSession || !cloudSession.refreshToken) return;
+  var delayMs = (cloudSession.expiresAt - Math.floor(Date.now() / 1000) - 90) * 1000;
+  if (delayMs < 5000) delayMs = 5000;
+  if (delayMs > 2147483647) delayMs = 2147483647;
+  refreshTimer = setTimeout(function(){
+    refreshTimer = null;
+    if (!cloudSession) return;
+    refreshSession().then(function(){
+      updateCloudUI();
+    }).catch(function(){
+      /* Transient failure: keep the session, try again in a minute.
+         A definitive rejection has already cleared the session. */
+      if (cloudSession){
+        refreshTimer = setTimeout(scheduleSessionRefresh, 60000);
+      }
+    });
+  }, delayMs);
 }
 function decodeJwtPayload(token){
   try {
@@ -2123,13 +2177,27 @@ function parseAuthCallback(){
     history.replaceState(null, "", location.pathname + location.search);
   } catch (e) { /* hash cleanup is best-effort */ }
 }
+/* Single-flight: Supabase rotates refresh tokens, and presenting the same
+   token twice in parallel can revoke the whole session. Concurrent callers
+   share one in-flight refresh, cleared when it settles. */
 function refreshSession(){
   if (!cloudSession || !cloudSession.refreshToken)
-    return Promise.reject(new Error("ログインの有効期限が切れました。もう一度ログインしてください。"));
-  return supabaseFetch("/auth/v1/token?grant_type=refresh_token", {
+    return Promise.reject(sessionExpiredError());
+  if (refreshInFlight){
+    if (refreshInFlightFor === cloudSession) return refreshInFlight;
+    /* A refresh for a previous session is still settling; wait for it,
+       then refresh the current session. */
+    return refreshInFlight.catch(function(){}).then(function(){
+      return refreshSession();
+    });
+  }
+  var sessionRef = cloudSession;
+  var token = sessionRef.refreshToken;
+  var promise = supabaseFetch("/auth/v1/token?grant_type=refresh_token", {
     method:"POST", headers:jsonHeaders(),
-    body:JSON.stringify({ refresh_token: cloudSession.refreshToken })
+    body:JSON.stringify({ refresh_token: token })
   }).then(function(res){ return res.json(); }).then(function(data){
+    if (cloudSession !== sessionRef) return; /* logged out / replaced meanwhile */
     cloudSession.accessToken = data.access_token;
     if (data.refresh_token) cloudSession.refreshToken = data.refresh_token;
     cloudSession.expiresAt = Math.floor(Date.now() / 1000) + (data.expires_in || 3600);
@@ -2138,7 +2206,20 @@ function refreshSession(){
       cloudSession.email = data.user.email || cloudSession.email;
     }
     saveSession();
+  }).catch(function(err){
+    if (isDefinitiveAuthError(err) && cloudSession === sessionRef) clearSession();
+    throw err;
   });
+  refreshInFlight = promise;
+  refreshInFlightFor = sessionRef;
+  var settle = function(){
+    if (refreshInFlight === promise){
+      refreshInFlight = null;
+      refreshInFlightFor = null;
+    }
+  };
+  promise.then(settle, settle);
+  return promise;
 }
 /* Make sure the access token is valid (refreshing if needed) and that we
    know the user id/email. Resolves true when signed in and usable. */
@@ -2147,21 +2228,29 @@ function validateSession(retried){
   var needsRefresh = cloudSession.expiresAt - Math.floor(Date.now() / 1000) < 90;
   var step = needsRefresh ? refreshSession() : Promise.resolve();
   return step.then(function(){
+    if (!cloudSession) throw sessionExpiredError();
     return supabaseFetch("/auth/v1/user", { auth:true })
       .then(function(res){ return res.json(); })
       .then(function(user){
+        if (!cloudSession) throw sessionExpiredError();
         cloudSession.userId = user.id || cloudSession.userId;
         cloudSession.email = user.email || cloudSession.email;
         saveSession();
         return true;
       });
   }).catch(function(err){
+    /* The refresh grant definitively rejected us and refreshSession has
+       already cleared the saved session. */
+    if (!cloudSession) throw sessionExpiredError();
+    /* Stale access token: refresh once (single-flight) and retry. If that
+       refresh is definitively rejected, the session is cleared there;
+       transient failures keep the saved session. */
     if (!retried && (err.status === 401 || err.status === 403)){
-      return refreshSession().then(function(){ return validateSession(true); });
-    }
-    if (err.status === 400 || err.status === 401 || err.status === 403){
-      clearSession();
-      throw new Error("ログインの有効期限が切れました。もう一度ログインしてください。");
+      return refreshSession().then(function(){ return validateSession(true); })
+        .catch(function(refreshErr){
+          if (!cloudSession) throw sessionExpiredError();
+          throw refreshErr;
+        });
     }
     throw err;
   });
@@ -2344,15 +2433,61 @@ function openCloudSettings(){
 }
 bindLongPress($("cloudBtn"), openCloudSettings);
 
-$("cloudLoginForm").addEventListener("submit", function(ev){
-  ev.preventDefault();
+function cloudEmailValue(){
   var email = $("cloudEmail").value.trim();
   if (!email || email.indexOf("@") < 1){
     setCloudMsg("メールアドレスを入力してください。", true);
+    return "";
+  }
+  return email;
+}
+function adoptSession(data){
+  var payload = decodeJwtPayload(data.access_token || "");
+  cloudSession = {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token || "",
+    expiresAt: Math.floor(Date.now() / 1000) + (data.expires_in || 3600),
+    userId: (data.user && data.user.id) || payload.sub || "",
+    email: (data.user && data.user.email) || payload.email || ""
+  };
+  cloudState = "signed-out";
+  saveSession();
+  updateCloudUI();
+}
+/* Password sign-in (account already exists via magic link; no sign-up). */
+$("cloudLoginForm").addEventListener("submit", function(ev){
+  ev.preventDefault();
+  var email = cloudEmailValue();
+  if (!email) return;
+  var password = $("cloudPassword").value;
+  if (!password){
+    setCloudMsg("パスワードを入力してください。パスワードをまだ設定していない場合は、ログイン済みの端末で設定するか、メールリンクでログインしてください。", true);
     return;
   }
-  var btn = $("cloudSendBtn");
-  btn.disabled = true;
+  var btn = $("cloudPasswordBtn"), sendBtn = $("cloudSendBtn");
+  btn.disabled = true; sendBtn.disabled = true;
+  btn.textContent = "ログイン中…";
+  setCloudMsg("", false);
+  supabaseFetch("/auth/v1/token?grant_type=password", {
+    method:"POST", headers:jsonHeaders(),
+    body:JSON.stringify({ email:email, password:password })
+  }).then(function(res){ return res.json(); }).then(function(data){
+    $("cloudPassword").value = "";
+    adoptSession(data);
+    toast("ログインしました");
+    return syncCloud(false);
+  }).catch(function(err){
+    setCloudMsg("ログインできませんでした。" + friendlyCloudError(err), true);
+  }).then(function(){
+    btn.disabled = false; sendBtn.disabled = false;
+    btn.textContent = "パスワードでログイン";
+  });
+});
+$("cloudSendBtn").addEventListener("click", function(){
+  var email = cloudEmailValue();
+  if (!email) return;
+  var btn = $("cloudSendBtn"), pwBtn = $("cloudPasswordBtn");
+  btn.disabled = true; pwBtn.disabled = true;
   btn.textContent = "送信中…";
   setCloudMsg("", false);
   var redirectTo = location.href.split("#")[0];
@@ -2365,8 +2500,39 @@ $("cloudLoginForm").addEventListener("submit", function(ev){
   }).catch(function(err){
     setCloudMsg("メールを送れませんでした。" + friendlyCloudError(err), true);
   }).then(function(){
-    btn.disabled = false;
+    btn.disabled = false; pwBtn.disabled = false;
     btn.textContent = "メールリンクを送る";
+  });
+});
+/* Set a password on the signed-in account, so other devices can sign in
+   with email + password instead of waiting for a magic link. */
+$("cloudSetPasswordForm").addEventListener("submit", function(ev){
+  ev.preventDefault();
+  if (!cloudSession) return;
+  var password = $("cloudNewPassword").value;
+  if (password.length < 8){
+    setCloudMsg("パスワードは8文字以上にしてください。", true);
+    return;
+  }
+  var btn = $("cloudSetPasswordBtn");
+  btn.disabled = true;
+  btn.textContent = "設定中…";
+  setCloudMsg("", false);
+  validateSession(false).then(function(ok){
+    if (!ok || !cloudSession) throw sessionExpiredError();
+    return supabaseFetch("/auth/v1/user", {
+      method:"PUT", auth:true, headers:jsonHeaders(),
+      body:JSON.stringify({ password:password })
+    });
+  }).then(function(){
+    $("cloudNewPassword").value = "";
+    setCloudMsg("パスワードを設定しました。iPadでは同じメールアドレスとこのパスワードでログインできます。", false);
+    toast("パスワードを設定しました");
+  }).catch(function(err){
+    setCloudMsg("パスワードを設定できませんでした。" + friendlyCloudError(err), true);
+  }).then(function(){
+    btn.disabled = false;
+    btn.textContent = "パスワードを設定";
   });
 });
 $("cloudSyncBtn").addEventListener("click", function(){ syncCloud(true); });
@@ -2382,8 +2548,14 @@ $("cloudLogoutBtn").addEventListener("click", function(){
   } else done();
 });
 document.addEventListener("visibilitychange", function(){
-  if (!document.hidden && cloudSession &&
-      Date.now() - cloudLastSyncAt > 60000) syncCloud(false);
+  if (document.hidden || !cloudSession) return;
+  var expiresInSec = cloudSession.expiresAt - Math.floor(Date.now() / 1000);
+  if (expiresInSec < 300){
+    /* Timers are throttled while hidden; refresh now (single-flight, so a
+       sync starting at the same time shares this refresh). */
+    refreshSession().then(function(){ updateCloudUI(); }).catch(function(){});
+  }
+  if (Date.now() - cloudLastSyncAt > 60000) syncCloud(false);
 });
 window.addEventListener("online", function(){
   if (cloudSession) syncCloud(false);
@@ -2398,6 +2570,7 @@ function initCloud(){
           if (rec && rec.value && rec.value.accessToken) cloudSession = rec.value;
         });
   return restore.then(function(){
+    scheduleSessionRefresh();
     updateCloudUI();
     if (authCallback === "login"){
       saveSession();
