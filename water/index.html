@@ -39,7 +39,17 @@
   }
 
   /* ---------- home ---------- */
-  #home { max-width: 980px; margin: 0 auto; padding: 18px 16px 28px; }
+  /* Safe-area padding on every side: launched from the home-screen
+     icon (standalone, viewport-fit=cover) the page extends under
+     the status bar / notch, so without this the top row can sit
+     underneath them. In Safari the insets are 0 and nothing moves. */
+  #home {
+    max-width: 980px; margin: 0 auto;
+    padding: calc(18px + env(safe-area-inset-top, 0px))
+             calc(16px + env(safe-area-inset-right, 0px))
+             28px
+             calc(16px + env(safe-area-inset-left, 0px));
+  }
   .home-head { display: flex; align-items: center; gap: 12px; margin: 4px 2px 18px; }
   .drop-badge {
     width: 56px; height: 56px; flex: none; border-radius: 20px;
@@ -126,8 +136,20 @@
     touch-action: none;
   }
   #play {
-    height: 100dvh; display: flex; flex-direction: column;
-    padding: 8px 8px calc(8px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    /* Fill the fixed body exactly. 100dvh alone can disagree with
+       the visible area in iOS standalone (home-screen icon) mode,
+       which shifted the play screen and hid the close button. */
+    height: 100dvh; height: 100%;
+    display: flex; flex-direction: column;
+    /* Keep the close button inside the safe area on every side:
+       standalone + viewport-fit=cover puts the page under the
+       status bar (portrait) and the notch/Dynamic Island (the
+       landscape side column), where the button was hidden.
+       In Safari the insets are 0, so the layout is unchanged. */
+    padding: calc(8px + env(safe-area-inset-top, 0px))
+             calc(8px + env(safe-area-inset-right, 0px))
+             calc(8px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)))
+             calc(8px + env(safe-area-inset-left, 0px));
     overflow: hidden;
     overscroll-behavior: none;
   }
@@ -135,7 +157,7 @@
      a touch starting on the blank stageWrap/play-bar area (not
      just on the picture itself) must not pan or zoom either. */
   #play, #play * { touch-action: none; }
-  .play-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; }
+  .play-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; position: relative; z-index: 5; }
   /* Landscape: the close button moves to a side column so the picture
      can use the full height of the screen instead of losing a top bar. */
   @media (orientation: landscape) {
@@ -144,6 +166,7 @@
     #play #stageWrap { padding: 0 0 0 8px; }
   }
   #closeBtn {
+    flex: none;
     width: 64px; height: 64px; border-radius: 50%; border: none;
     background: #7fd4f7; color: #ffffff; font-size: 36px; font-weight: 800; line-height: 1;
     display: grid; place-items: center; padding: 0; touch-action: none;
@@ -1024,8 +1047,15 @@
      still fire. On the home screen playEl is hidden and none of
      this applies, so home keeps scrolling normally. */
   function setPlayScreenLock(locked) {
+    /* Reset the scroll position before the body becomes
+       position:fixed. If the home grid was scrolled down, iOS
+       standalone keeps that offset for the fixed body, pushing
+       the top of the play screen (and the close button) off
+       the visible area with no way to scroll back. */
+    if (locked) window.scrollTo(0, 0);
     document.documentElement.classList.toggle('playing', locked);
     document.body.classList.toggle('playing', locked);
+    if (locked) window.scrollTo(0, 0);
   }
   function preventPlayScreenMove(e) {
     if (!playEl.hidden) e.preventDefault();
@@ -1049,6 +1079,10 @@
          picture is left untouched that long. */
       scheduleHintAfterIdle();
       baseImg.src = src;
+      /* Back to the top while the home screen is still shown, so
+         the fixed play screen starts at the visible origin (see
+         setPlayScreenLock). */
+      window.scrollTo(0, 0);
       homeEl.hidden = true;
       playEl.hidden = false;
       setPlayScreenLock(true);
