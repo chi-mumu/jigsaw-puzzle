@@ -127,20 +127,7 @@
     display:inline-block; background:var(--surface); border:2px solid var(--line); border-radius:999px;
     padding:6px 14px; font-size:13.5px; font-weight:700; color:var(--ink);
   }
-  #resumeCard{
-    margin-top:22px; background:var(--surface); border:2px solid var(--accent2); border-radius:18px;
-    box-shadow:var(--shadow); padding:14px; display:flex; gap:14px; align-items:center;
-  }
-  #resumeCard img{width:104px; height:78px; object-fit:cover; border-radius:12px; flex:none}
-  #resumeCard .resume-body{flex:1; min-width:0}
-  #resumeCard .resume-title{font-family:"Zen Maru Gothic",sans-serif; font-weight:900; font-size:17px; margin:0 0 3px}
-  #resumeCard .resume-meta{color:var(--muted); font-size:13.5px; margin:0 0 10px; line-height:1.5}
-  #resumeCard .resume-btns{display:flex; flex-wrap:wrap; gap:9px}
-  #resumeCard .btn-primary{padding:10px 20px; font-size:15px; min-height:44px}
-  #resumeCard .btn-ghost{padding:9px 16px; font-size:14px; min-height:44px}
-  .btn-ghost.armed{background:var(--accent); border-color:var(--accent); color:var(--accent-ink)}
   @media (max-width:520px){
-    #resumeCard img{width:82px; height:64px}
     .settings-btn, .add-btn{padding:9px 14px; font-size:14.5px}
     .setup-actions{margin-left:0}
   }
@@ -199,6 +186,14 @@
   #swapBtn:active{transform:scale(.95)}
   #swapBtn:disabled{background:#ffffff; border-color:var(--line); color:var(--muted); cursor:default}
   #swapBtn:disabled:active{transform:none}
+  /* Short landscape screens (phone held sideways): a slimmer toolbar
+     leaves more height for the board. Buttons stay easy to tap. */
+  @media (max-height:520px){
+    .toolbar{padding-top:4px; padding-bottom:calc(4px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)))}
+    .tool-btn{width:52px; height:52px; min-width:52px; min-height:52px}
+    .tool-btn svg{width:26px; height:26px}
+    #backBtn svg{width:28px; height:28px}
+  }
 
   /* The stage is scaled to fit this box exactly (see fitScale), so it
      never needs to scroll: overflow hidden keeps it pinned in place. */
@@ -360,18 +355,6 @@
     <input type="file" id="fileInput" accept="image/*" multiple hidden />
   </section>
 
-  <section id="resumeCard" hidden aria-label="途中のパズル">
-    <img id="resumeImg" alt="" />
-    <div class="resume-body">
-      <p class="resume-title" id="resumeTitle"></p>
-      <p class="resume-meta" id="resumeMeta"></p>
-      <div class="resume-btns">
-        <button type="button" class="btn-primary" id="resumeBtn">続きから遊ぶ</button>
-        <button type="button" class="btn-ghost" id="discardBtn">破棄する</button>
-      </div>
-    </div>
-  </section>
-
   <div class="setup-bottom">
     <p class="settings-summary"><span id="settingsSummary"></span></p>
     <div class="setup-actions">
@@ -505,7 +488,7 @@
       </div>
     </section>
 
-    <p class="note sheet-storage" id="storageNote">未ログインの間、追加した画像はこの端末のブラウザにだけ保存されます。ログインするとクラウドにも保存され、ほかの端末と共有されます。途中のパズルはこの端末に保存されます。ブラウザのサイトデータを消すと、端末内の保存は消えます。</p>
+    <p class="note sheet-storage" id="storageNote">未ログインの間、追加した画像はこの端末のブラウザにだけ保存されます。ログインするとクラウドにも保存され、ほかの端末と共有されます。ブラウザのサイトデータを消すと、端末内の保存は消えます。</p>
     <p class="note">設定ボタン、追加した画像の削除ボタン、パズル画面のバツボタンは、子供の誤操作を防ぐため長押しで動きます。ピースは正しい場所の近くに持っていくだけで吸い付きます。タイマーと手数は遊んでいる間は表示せず、完成したときにだけ、かかった時間を表示します。</p>
 
     <div class="sheet-foot">
@@ -561,7 +544,6 @@ var entries = PRESETS.map(function(p){
 var selectedCount = 6;
 var selectedShape = "classic";
 var optGhost = true, optRotate = false, optSound = true, optOneByOne = true;
-var savedGame = null;      /* serialized in-progress puzzle, restored from IndexedDB */
 var starting = false;
 var storageAvailable = true;
 
@@ -579,7 +561,7 @@ function toast(msg){
 }
 
 /* ============================== device-local storage (IndexedDB) ============================== */
-/* Settings, the in-progress puzzle, and a cache of added images live in this
+/* Settings and a cache of added images live in this
    browser on this device (so synced images also show offline). When signed
    in, added images are additionally synced to Supabase Storage. */
 var dbPromise = null;
@@ -617,7 +599,7 @@ function storageFail(){
   if (!storageAvailable) return;
   storageAvailable = false;
   var note = $("storageNote");
-  if (note) note.textContent = "このブラウザでは端末内保存が使えないため、途中のパズルは画面を閉じると消えます。ログイン中にクラウドへ保存した画像は、次回ログイン時に読み込まれます。";
+  if (note) note.textContent = "このブラウザでは端末内保存が使えないため、追加した画像は画面を閉じると消えます。ログイン中にクラウドへ保存した画像は、次回ログイン時に読み込まれます。";
 }
 function persistSettings(){
   idbPut("kv", { key:"settings", value:{
@@ -635,12 +617,10 @@ function findEntry(id){
 function loadPersisted(){
   return Promise.all([
     idbGetAll("images").catch(function(){ storageFail(); return []; }),
-    idbGet("kv", "settings").catch(function(){ storageFail(); return null; }),
-    idbGet("kv", "game").catch(function(){ storageFail(); return null; })
+    idbGet("kv", "settings").catch(function(){ storageFail(); return null; })
   ]).then(function(res){
     var imgs = res[0] || [];
     var settings = res[1] && res[1].value;
-    var saved = res[2] && res[2].value;
     if (settings){
       if (COUNTS.indexOf(settings.count) >= 0) selectedCount = settings.count;
       if (SHAPE_NAMES[settings.shape]) selectedShape = settings.shape;
@@ -661,8 +641,9 @@ function loadPersisted(){
         });
       }
     });
-    if (saved && findEntry(saved.entryId)) savedGame = saved;
-    else if (saved) idbDelete("kv", "game").catch(function(){});
+    /* In-progress puzzles are not saved any more; drop any left over
+       from an older version so tapping an image always starts fresh. */
+    idbDelete("kv", "game").catch(function(){});
     refreshSetup();
   });
 }
@@ -759,7 +740,7 @@ function renderImageGrid(){
     img.src = entry.src; img.alt = entry.alt || entry.name; img.loading = "lazy"; img.draggable = false;
     var name = document.createElement("span"); name.className = "name"; name.textContent = entry.name;
     pick.appendChild(img); pick.appendChild(name);
-    pick.addEventListener("click", function(){ requestStart(entry); });
+    pick.addEventListener("click", function(){ startGame(entry); });
     card.appendChild(pick);
     if (entry.added){
       var rm = document.createElement("button");
@@ -789,7 +770,6 @@ function renderImageGrid(){
         entries = entries.filter(function(e){ return e !== entry; });
         if (entry.src.indexOf("blob:") === 0) URL.revokeObjectURL(entry.src);
         idbDelete("images", entry.id).catch(storageFail);
-        if (savedGame && savedGame.entryId === entry.id) clearSavedGame();
         refreshSetup();
         if (wasCloud && paths.length && cloudSession && cloudSession.userId === owner){
           deleteRemotePaths(paths).then(function(){
@@ -809,22 +789,6 @@ function renderImageGrid(){
     }
     imageGrid.appendChild(card);
   });
-}
-
-function hasProgress(s){
-  return !!(s && (s.lockedCount > 0 || s.moves > 0 || (s.elapsedMs || 0) > 30000));
-}
-function renderResumeCard(){
-  var card = $("resumeCard");
-  var entry = hasProgress(savedGame) ? findEntry(savedGame.entryId) : null;
-  if (!entry) { card.hidden = true; return; }
-  card.hidden = false;
-  var img = $("resumeImg");
-  img.src = entry.src; img.alt = entry.alt || entry.name;
-  $("resumeTitle").textContent = "途中のパズル「" + entry.name + "」";
-  $("resumeMeta").textContent =
-    savedGame.lockedCount + " / " + (savedGame.cols * savedGame.rows) + "ピース完成・" +
-    SHAPE_NAMES[savedGame.shape] + (savedGame.oneByOne ? "・1つずつ" : "");
 }
 
 function renderCountChips(){
@@ -861,7 +825,6 @@ function refreshSettings(){
 }
 function refreshSetup(){
   renderImageGrid();
-  renderResumeCard();
   refreshSettings();
 }
 
@@ -894,7 +857,6 @@ bindSwitch("optGhost",  function(){ return optGhost; },  function(v){ optGhost =
   if (game && !playView.hidden){
     game.ghostOn = optGhost;
     ghostImg.style.opacity = game.ghostOn ? GHOST_OPACITY : "0";
-    saveGameSoon();
   }
 });
 bindSwitch("optRotate", function(){ return optRotate; }, function(v){ optRotate = v; });
@@ -963,7 +925,7 @@ fileInput.addEventListener("change", function(){
     refreshSetup();
     if (added && cloudSession) syncCloud(false);
     if (added === 1 && !failed && lastEntry) {
-      requestStart(lastEntry);
+      startGame(lastEntry);
     } else if (added && !failed) {
       toast(added + "枚の画像を追加しました。タップすると始まります");
     } else if (added && failed) {
@@ -1047,7 +1009,7 @@ var game = null; /* {entry, cols, rows, cellW, cellH, pad, boardX, boardY, board
                     finished, ghostOn, edgeOnly} */
 var scale = 1, zoomFactor = 1, zCounter = 10;
 var selectedGroupId = null;
-var timer = { running:false, accumulated:0, startedAt:0, interval:null };
+var timer = { running:false, accumulated:0, startedAt:0 };
 
 function fmtTime(ms){
   var s = Math.floor(ms / 1000);
@@ -1066,11 +1028,6 @@ function fmtDurationJP(ms){
 function timerElapsed(){ return timer.accumulated + (timer.running ? Date.now() - timer.startedAt : 0); }
 function timerStart(initialMs){
   timer.accumulated = initialMs || 0; timer.startedAt = Date.now(); timer.running = true;
-  clearInterval(timer.interval);
-  var ticks = 0;
-  timer.interval = setInterval(function(){
-    if (++ticks % 30 === 0) saveGameSoon(); /* keep elapsed time saved */
-  }, 500);
 }
 function timerPause(){
   if (!timer.running) return;
@@ -1082,44 +1039,6 @@ function timerResume(){
 }
 function timerStop(){
   timerPause();
-  clearInterval(timer.interval); timer.interval = null;
-}
-
-/* ============================== save / restore progress ============================== */
-var saveTimer = null;
-function serializeGame(){
-  if (!game || game.finished) return null;
-  return {
-    version:1, entryId:game.entry.id, count:game.countTarget, shape:game.style,
-    cols:game.cols, rows:game.rows, layoutKind:game.layoutKind,
-    worldW:game.worldW, worldH:game.worldH,
-    vEdge:game.vEdge, hEdge:game.hEdge,
-    rotateOn:game.rotateOn, ghostOn:game.ghostOn, edgeOnly:game.edgeOnly,
-    oneByOne:game.oneByOne, queue:game.queue.slice(), currentId:game.currentId,
-    moves:game.moves, hints:game.hints, lockedCount:game.lockedCount,
-    elapsedMs:timerElapsed(), savedAt:Date.now(),
-    pieces:game.pieces.map(function(p){
-      return { x:p.x, y:p.y, angle:p.angle, locked:p.locked, group:p.group };
-    })
-  };
-}
-function saveGameNow(){
-  var snap = serializeGame();
-  if (snap){
-    savedGame = snap;
-    idbPut("kv", { key:"game", value:snap }).catch(storageFail);
-  } else if (game && game.finished){
-    clearSavedGame();
-  }
-}
-function saveGameSoon(){
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveGameNow, 300);
-}
-function clearSavedGame(){
-  savedGame = null;
-  clearTimeout(saveTimer);
-  idbDelete("kv", "game").catch(function(){});
 }
 
 /* ============================== build a puzzle ============================== */
@@ -1136,7 +1055,7 @@ function shuffle(arr){
    and right), at exactly one board cell in size. Pieces never overlap
    the board and never leave the stage; when there are too many pieces
    for the ring around the board they may overlap each other, spread as
-   evenly as possible. Connected groups (from a restored game) are moved
+   evenly as possible. Connected groups are moved
    as one cluster so their relative positions are kept. */
 function scatterPiecesAround(pieces, o){
   var byGroup = new Map();
@@ -1311,18 +1230,61 @@ function scatterPiecesAround(pieces, o){
   function placeItem(item, zoneObj){
     var zone = zoneObj.name;
     var range = centerRange(item, zone, false);
+    if (!range.ok){
+      /* A connected cluster may be too wide for its assigned side but
+         fit another (e.g. a horizontal pair beside the board on a
+         wide screen, where the top/bottom strips are roomier in that
+         direction). Prefer any side it fits whole over overlapping
+         the board. */
+      for (var zi = 0; zi < zones.length; zi++){
+        if (zones[zi] === zoneObj) continue;
+        var alt = centerRange(item, zones[zi].name, false);
+        if (alt.ok){ zoneObj = zones[zi]; zone = zoneObj.name; range = alt; break; }
+      }
+    }
     var strictOk = range.ok;
     if (!range.ok) range = centerRange(item, zone, true);
     if (!range.ok){
-      /* a cluster too big for the ring: park it at the middle of its side,
-         still inside the stage, overlapping as little as possible */
-      var cx = zone === "left" ? o.boardX / 2 :
-               zone === "right" ? o.boardX + o.boardW + o.boardX / 2 : boardCX;
-      var cy = zone === "top" ? o.boardY / 2 :
-               zone === "bottom" ? o.boardY + o.boardH + o.boardY / 2 : boardCY;
-      cx = Math.max(item.effW / 2, Math.min(o.worldW - item.effW / 2, cx));
-      cy = Math.max(item.effH / 2, Math.min(o.worldH - item.effH / 2, cy));
-      range = { xMin: cx, xMax: cx, yMin: cy, yMax: cy, ok: true };
+      /* A cluster too big for every side strip may still fit in a
+         corner, clear of the board (its tabs may touch the stage
+         edge). Only if no corner works, park it at the middle of its
+         side, still inside the stage, overlapping as little as
+         possible. */
+      var cornerPts = [
+        { x:item.effW / 2 + 2, y:item.effH / 2 + 2 },
+        { x:o.worldW - item.effW / 2 - 2, y:item.effH / 2 + 2 },
+        { x:item.effW / 2 + 2, y:o.worldH - item.effH / 2 - 2 },
+        { x:o.worldW - item.effW / 2 - 2, y:o.worldH - item.effH / 2 - 2 }
+      ].filter(function(pt){
+        return pt.x - item.effW / 2 >= 0 && pt.y - item.effH / 2 >= 0 &&
+          pt.x + item.effW / 2 <= o.worldW && pt.y + item.effH / 2 <= o.worldH &&
+          (pt.x + item.effW / 2 <= o.boardX + 2 ||
+           pt.x - item.effW / 2 >= o.boardX + o.boardW - 2 ||
+           pt.y + item.effH / 2 <= o.boardY + 2 ||
+           pt.y - item.effH / 2 >= o.boardY + o.boardH - 2);
+      });
+      if (cornerPts.length){
+        cornerPts.sort(function(p1, p2){
+          function nearest(pt){
+            var d = Infinity;
+            placed.forEach(function(pc){
+              d = Math.min(d, Math.hypot(pt.x - pc.x, pt.y - pc.y));
+            });
+            return d;
+          }
+          return nearest(p2) - nearest(p1);
+        });
+        var cp = cornerPts[0];
+        range = { xMin: cp.x, xMax: cp.x, yMin: cp.y, yMax: cp.y, ok: true };
+      } else {
+        var cx = zone === "left" ? o.boardX / 2 :
+                 zone === "right" ? o.boardX + o.boardW + o.boardX / 2 : boardCX;
+        var cy = zone === "top" ? o.boardY / 2 :
+                 zone === "bottom" ? o.boardY + o.boardH + o.boardY / 2 : boardCY;
+        cx = Math.max(item.effW / 2, Math.min(o.worldW - item.effW / 2, cx));
+        cy = Math.max(item.effH / 2, Math.min(o.worldH - item.effH / 2, cy));
+        range = { xMin: cx, xMax: cx, yMin: cy, yMax: cy, ok: true };
+      }
     }
     var slotCandidates = strictOk ? zoneObj.slots.filter(function(slot){
       return slot.x >= range.xMin && slot.x <= range.xMax &&
@@ -1419,17 +1381,118 @@ function scatterPiecesAround(pieces, o){
   });
 }
 
-function buildGame(entry, img, saved){
+/* Board/tray placement for a given stage-container size. Used when a
+   puzzle starts and again whenever the screen is rotated or resized,
+   so the board is always as large and as centred as the current
+   orientation allows. Returns world size, board position and tray
+   position/size in world units (boardW is ~1000). */
+function computeLayout(o){
+  var boardW = o.boardW, boardH = o.boardH;
+  if (o.oneByOne){
+    /* Tray is just big enough for one piece including its tabs, with a
+       few units to spare; margins and the board/tray gap are minimal,
+       so the board takes almost all the remaining space. */
+    var trayW = o.cellW + o.pad * 2 + 12;
+    var trayH = o.cellH + o.pad * 2 + 12;
+    var margin = 6, gap = 10;
+    /* choose tray below vs beside, whichever shows the board bigger:
+       below on a tall (portrait) screen, beside on a wide one */
+    function layout(kind){
+      if (kind === "below"){
+        var W = Math.max(boardW, trayW) + margin * 2;
+        var H = margin + boardH + gap + trayH + margin;
+        return { kind:kind, worldW:W, worldH:H, trayW:trayW, trayH:trayH,
+                 boardX:(W - boardW) / 2, boardY:margin,
+                 trayX:(W - trayW) / 2, trayY:margin + boardH + gap };
+      }
+      var W2 = margin + boardW + gap + trayW + margin;
+      var H2 = Math.max(boardH, trayH) + margin * 2;
+      return { kind:kind, worldW:W2, worldH:H2, trayW:trayW, trayH:trayH,
+               boardX:margin, boardY:(H2 - boardH) / 2,
+               trayX:margin + boardW + gap, trayY:(H2 - trayH) / 2 };
+    }
+    var below = layout("below"), beside = layout("beside");
+    function boardDisplay(l){ return boardW * Math.min(o.contW / l.worldW, o.contH / l.worldH); }
+    return boardDisplay(beside) > boardDisplay(below) * 1.005 ? beside : below;
+  }
+  /* Board dead centre and as large as possible. The stage matches the
+     screen's aspect, so on a tall screen the leftover space is above
+     and below the board (pieces scatter there, board nearly full
+     width) and on a wide screen it is left and right. Only when the
+     screen aspect is close to the board's is there no natural leftover:
+     then the stage grows (board shrinks) just until at least one pair
+     of side strips fits a whole piece with its tabs, so pieces never
+     cover the board or leave the screen. Growing further only to stop
+     pieces overlapping each other is capped, since a little overlap
+     is fine and a bigger board matters more. */
+  var contAspect = o.contW / Math.max(1, o.contH);
+  var baseW = Math.max(boardW + 20, (boardH + 20) * contAspect);
+  var baseH = baseW / contAspect;
+  var looseCount = Math.max(0, o.looseCount || 0);
+  var extSumX = o.ampAbs * (o.cols >= 3 ? 2 : 1);
+  var extSumY = o.ampAbs * (o.rows >= 3 ? 2 : 1);
+  var fitW = o.rotateOn ? Math.max(o.cellW, o.cellH) : o.cellW;
+  var fitH = o.rotateOn ? Math.max(o.cellW, o.cellH) : o.cellH;
+  if (o.rotateOn) extSumX = extSumY = Math.max(extSumX, extSumY);
+  function ringCapacity(g){
+    var W = baseW * g, H = baseH * g;
+    var ringX = (W - boardW) / 2, ringY = (H - boardH) / 2;
+    var sideUsable = ringX >= fitW + extSumX + 12;
+    var topUsable = ringY >= fitH + extSumY + 12;
+    if (!sideUsable && !topUsable) return 0;
+    var area = 0;
+    if (sideUsable) area += 2 * ringX * H;
+    if (topUsable) area += 2 * ringY * W;
+    if (sideUsable && topUsable) area -= 4 * ringX * ringY;
+    return Math.floor(area / (o.cellW * o.cellH));
+  }
+  function smallestGrowth(cond){
+    if (cond(1)) return 1;
+    var lo = 1, hi = 2;
+    while (!cond(hi) && hi < 8){ lo = hi; hi *= 2; }
+    for (var i = 0; i < 40; i++){
+      var mid = (lo + hi) / 2;
+      if (cond(mid)) hi = mid; else lo = mid;
+    }
+    return hi;
+  }
+  var gFit = smallestGrowth(function(g){ return ringCapacity(g) > 0; });
+  var gFull = smallestGrowth(function(g){ return ringCapacity(g) >= looseCount; });
+  var maxExtraGrowth = looseCount > 24 ? 1.32 : 1.18;
+  var growth = Math.min(gFull, gFit * maxExtraGrowth);
+  var worldW = baseW * growth, worldH = baseH * growth;
+  return { kind:"around", worldW:worldW, worldH:worldH, trayW:0, trayH:0,
+           boardX:(worldW - boardW) / 2, boardY:(worldH - boardH) / 2,
+           trayX:(worldW - boardW) / 2, trayY:(worldH - boardH) / 2 };
+}
+
+/* Position the stage, board and tray boxes for a computed layout. */
+function applyStageFurniture(L, boardW, boardH, oneByOne){
+  stage.style.width = L.worldW + "px";
+  stage.style.height = L.worldH + "px";
+  boardBox.style.left = L.boardX + "px"; boardBox.style.top = L.boardY + "px";
+  boardBox.style.width = boardW + "px";  boardBox.style.height = boardH + "px";
+  if (oneByOne){
+    trayBox.hidden = false;
+    trayBox.style.left = L.trayX + "px"; trayBox.style.top = L.trayY + "px";
+    trayBox.style.width = L.trayW + "px";  trayBox.style.height = L.trayH + "px";
+  } else {
+    trayBox.hidden = true; /* no tray: pieces are scattered around the board */
+  }
+  trayBox.classList.toggle("one-by-one", oneByOne);
+}
+
+function buildGame(entry, img){
   var aspect = entry.aspect;
-  var grid = computeGrid(saved ? saved.count : selectedCount, aspect);
-  var cols = saved ? saved.cols : grid.cols;
-  var rows = saved ? saved.rows : grid.rows;
+  var grid = computeGrid(selectedCount, aspect);
+  var cols = grid.cols;
+  var rows = grid.rows;
   var boardW = aspect >= 1 ? 1000 : 1000 * aspect;
   var boardH = aspect >= 1 ? 1000 / aspect : 1000;
   var cellW = boardW / cols, cellH = boardH / rows;
-  var style = saved ? saved.shape : selectedShape;
-  var rotateOn = saved ? !!saved.rotateOn : optRotate;
-  var oneByOne = saved ? !!saved.oneByOne : optOneByOne;
+  var style = selectedShape;
+  var rotateOn = optRotate;
+  var oneByOne = optOneByOne;
   var ampAbs = PROFILES[style].amp * Math.min(cellW, cellH);
   var pad = ampAbs + 4;
   /* A piece is always exactly one board cell in size, in the tray and
@@ -1441,96 +1504,20 @@ function buildGame(entry, img, saved){
   var trayLabelH = 0;
   var contW = stageScroll.clientWidth || window.innerWidth;
   var contH = stageScroll.clientHeight || window.innerHeight * 0.8;
-  /* A restored game is laid out again for the current screen (loose
-     pieces are re-scattered, groups keep their shape), so resuming also
-     gets the biggest board this screen allows. */
-  var trayW = 0, trayH = 0, L;
-  if (oneByOne){
-    /* Tray is just big enough for one piece including its tabs, with a
-       few units to spare; margins and the board/tray gap are minimal,
-       so the board takes almost all the remaining space. */
-    trayW = cellW + pad * 2 + 12;
-    trayH = cellH + pad * 2 + 12;
-    var margin = 6, gap = 10;
-    /* choose tray below vs beside, whichever shows the board bigger */
-    function layout(kind){
-      if (kind === "below"){
-        var W = Math.max(boardW, trayW) + margin * 2;
-        var H = margin + boardH + gap + trayH + margin;
-        return { kind:kind, worldW:W, worldH:H,
-                 boardX:(W - boardW) / 2, boardY:margin,
-                 trayX:(W - trayW) / 2, trayY:margin + boardH + gap };
-      }
-      var W2 = margin + boardW + gap + trayW + margin;
-      var H2 = Math.max(boardH, trayH) + margin * 2;
-      return { kind:kind, worldW:W2, worldH:H2,
-               boardX:margin, boardY:(H2 - boardH) / 2,
-               trayX:margin + boardW + gap, trayY:(H2 - trayH) / 2 };
-    }
-    var below = layout("below"), beside = layout("beside");
-    function boardDisplay(l){ return boardW * Math.min(contW / l.worldW, contH / l.worldH); }
-    L = boardDisplay(beside) > boardDisplay(below) * 1.005 ? beside : below;
-  } else {
-    /* Board dead centre and as large as possible. The stage matches the
-       screen's aspect, so on a tall screen the leftover space is above
-       and below the board (pieces scatter there, board nearly full
-       width) and on a wide screen it is left and right. Only when the
-       screen aspect is close to the board's is there no natural leftover:
-       then the stage grows (board shrinks) just until at least one pair
-       of side strips fits a whole piece with its tabs, so pieces never
-       cover the board or leave the screen. Growing further only to stop
-       pieces overlapping each other is capped, since a little overlap
-       is fine and a bigger board matters more. */
-    var contAspect = contW / Math.max(1, contH);
-    var baseW = Math.max(boardW + 20, (boardH + 20) * contAspect);
-    var baseH = baseW / contAspect;
-    var looseCount = Math.max(0, cols * rows - (saved ? saved.lockedCount || 0 : 0));
-    var extSumX = ampAbs * (cols >= 3 ? 2 : 1);
-    var extSumY = ampAbs * (rows >= 3 ? 2 : 1);
-    var fitW = rotateOn ? Math.max(cellW, cellH) : cellW;
-    var fitH = rotateOn ? Math.max(cellW, cellH) : cellH;
-    if (rotateOn) extSumX = extSumY = Math.max(extSumX, extSumY);
-    function ringCapacity(g){
-      var W = baseW * g, H = baseH * g;
-      var ringX = (W - boardW) / 2, ringY = (H - boardH) / 2;
-      var sideUsable = ringX >= fitW + extSumX + 12;
-      var topUsable = ringY >= fitH + extSumY + 12;
-      if (!sideUsable && !topUsable) return 0;
-      var area = 0;
-      if (sideUsable) area += 2 * ringX * H;
-      if (topUsable) area += 2 * ringY * W;
-      if (sideUsable && topUsable) area -= 4 * ringX * ringY;
-      return Math.floor(area / (cellW * cellH));
-    }
-    function smallestGrowth(cond){
-      if (cond(1)) return 1;
-      var lo = 1, hi = 2;
-      while (!cond(hi) && hi < 8){ lo = hi; hi *= 2; }
-      for (var i = 0; i < 40; i++){
-        var mid = (lo + hi) / 2;
-        if (cond(mid)) hi = mid; else lo = mid;
-      }
-      return hi;
-    }
-    var gFit = smallestGrowth(function(g){ return ringCapacity(g) > 0; });
-    var gFull = smallestGrowth(function(g){ return ringCapacity(g) >= looseCount; });
-    var maxExtraGrowth = looseCount > 24 ? 1.32 : 1.18;
-    var growth = Math.min(gFull, gFit * maxExtraGrowth);
-    var worldW = baseW * growth, worldH = baseH * growth;
-    L = { kind:"around", worldW:worldW, worldH:worldH,
-          boardX:(worldW - boardW) / 2, boardY:(worldH - boardH) / 2,
-          trayX:(worldW - boardW) / 2, trayY:(worldH - boardH) / 2 };
-  }
+  /* Laid out for the current screen, so the board is as big as this
+     orientation allows (and re-laid-out if the screen rotates). */
+  var L = computeLayout({
+    oneByOne:oneByOne, boardW:boardW, boardH:boardH,
+    cellW:cellW, cellH:cellH, pad:pad, contW:contW, contH:contH,
+    looseCount:cols * rows,
+    rotateOn:rotateOn, ampAbs:ampAbs, cols:cols, rows:rows
+  });
+  var trayW = L.trayW, trayH = L.trayH;
 
-  /* shared-edge signs: restored, or random for a new puzzle */
+  /* shared-edge signs, random for each new puzzle */
   var vEdge = [], hEdge = [], r, c;
-  if (saved && saved.vEdge && saved.hEdge &&
-      saved.vEdge.length === rows && saved.hEdge.length === rows - 1){
-    vEdge = saved.vEdge; hEdge = saved.hEdge;
-  } else {
-    for (r = 0; r < rows; r++){ vEdge.push([]); for (c = 0; c < cols - 1; c++) vEdge[r].push(Math.random() < 0.5 ? 1 : -1); }
-    for (r = 0; r < rows - 1; r++){ hEdge.push([]); for (c = 0; c < cols; c++) hEdge[r].push(Math.random() < 0.5 ? 1 : -1); }
-  }
+  for (r = 0; r < rows; r++){ vEdge.push([]); for (c = 0; c < cols - 1; c++) vEdge[r].push(Math.random() < 0.5 ? 1 : -1); }
+  for (r = 0; r < rows - 1; r++){ hEdge.push([]); for (c = 0; c < cols; c++) hEdge[r].push(Math.random() < 0.5 ? 1 : -1); }
 
   var pieces = [], groups = new Map();
   var slots = shuffle(piecesRange(cols * rows));
@@ -1549,20 +1536,11 @@ function buildGame(entry, img, saved){
       };
       var slot = slots[id];
       var slotCol = slot % cols, slotRow = Math.floor(slot / cols);
-      var sp = saved && saved.pieces ? saved.pieces[id] : null;
       var homeX = L.boardX + c * cellW, homeY = L.boardY + r * cellH;
-      var isLocked = sp ? !!sp.locked : false;
       var startX, startY;
       if (oneByOne){
-        startX = sp ? sp.x : L.trayX + slotCol * pitchX + (pitchX - cellW) / 2;
-        startY = sp ? sp.y : L.trayY + trayLabelH + slotRow * pitchY + (pitchY - cellH) / 2;
-      } else if (isLocked){
-        startX = homeX; startY = homeY;
-      } else if (sp){
-        /* restored loose piece: keep the relative position inside its
-           group; scatterPiecesAround moves the whole group into the
-           ring around the (possibly resized) board */
-        startX = sp.x; startY = sp.y;
+        startX = L.trayX + slotCol * pitchX + (pitchX - cellW) / 2;
+        startY = L.trayY + trayLabelH + slotRow * pitchY + (pitchY - cellH) / 2;
       } else {
         startX = 0; startY = 0; /* placed by scatterPiecesAround below */
       }
@@ -1572,19 +1550,14 @@ function buildGame(entry, img, saved){
         y: startY,
         homeX: homeX,
         homeY: homeY,
-        angle: sp ? sp.angle : (rotateOn ? [0, 90, 180, 270][Math.floor(Math.random() * 4)] : 0),
-        locked: isLocked,
+        angle: rotateOn ? [0, 90, 180, 270][Math.floor(Math.random() * 4)] : 0,
+        locked: false,
         scale: 1,
-        group: oneByOne ? id : (sp && typeof sp.group === "number" ? sp.group : id),
+        group: id,
         el:null,
         isEdge: r === 0 || c === 0 || r === rows - 1 || c === cols - 1
       };
       piece.el = renderPiece(piece, img, cellW, cellH, pad, boardW, boardH, style, R);
-      if (piece.locked){
-        piece.el.classList.add("locked");
-        piece.el.style.zIndex = 2;
-        piece.el.style.pointerEvents = "none";
-      }
       pieces.push(piece);
       if (!groups.has(piece.group)) groups.set(piece.group, new Set());
       groups.get(piece.group).add(id);
@@ -1594,30 +1567,26 @@ function buildGame(entry, img, saved){
 
   game = {
     entry:entry, style:style, cols:cols, rows:rows, total:cols * rows,
-    countTarget: saved ? saved.count : selectedCount,
+    countTarget: selectedCount,
     layoutKind:L.kind, vEdge:vEdge, hEdge:hEdge, rotateOn:rotateOn,
     cellW:cellW, cellH:cellH, pad:pad,
     boardX:L.boardX, boardY:L.boardY, boardW:boardW, boardH:boardH,
     worldW:L.worldW, worldH:L.worldH,
     pieces:pieces, groups:groups,
-    lockedCount:pieces.filter(function(p){ return p.locked; }).length,
-    moves:saved ? saved.moves || 0 : 0,
-    hints:saved ? saved.hints || 0 : 0,
+    lockedCount:0,
+    moves:0,
+    hints:0,
     finished:false,
-    ghostOn:saved ? !!saved.ghostOn : optGhost,
+    ghostOn:optGhost,
     edgeOnly:false,
     oneByOne:oneByOne,
+    trayX:L.trayX, trayY:L.trayY, trayW:trayW, trayH:trayH,
     trayCenterX:L.trayX + trayW / 2, trayCenterY:L.trayY + trayH / 2,
+    ampAbs:ampAbs, layoutContW:contW, layoutContH:contH,
     queue:[], currentId:null
   };
   if (oneByOne){
-    var unlocked = pieces.filter(function(pc){ return !pc.locked; })
-                         .map(function(pc){ return pc.id; });
-    var restored = (saved && Array.isArray(saved.queue)) ? saved.queue.filter(function(id){
-      return unlocked.indexOf(id) >= 0;
-    }) : [];
-    var rest = shuffle(unlocked.filter(function(id){ return restored.indexOf(id) < 0; }));
-    game.queue = restored.concat(rest);
+    game.queue = shuffle(pieces.map(function(pc){ return pc.id; }));
     game.currentId = game.queue.length ? game.queue[0] : null;
   }
   selectedGroupId = null;
@@ -1631,19 +1600,7 @@ function buildGame(entry, img, saved){
     });
   }
 
-  /* stage furniture */
-  stage.style.width = L.worldW + "px";
-  stage.style.height = L.worldH + "px";
-  boardBox.style.left = L.boardX + "px"; boardBox.style.top = L.boardY + "px";
-  boardBox.style.width = boardW + "px";  boardBox.style.height = boardH + "px";
-  if (oneByOne){
-    trayBox.hidden = false;
-    trayBox.style.left = L.trayX + "px"; trayBox.style.top = L.trayY + "px";
-    trayBox.style.width = trayW + "px";  trayBox.style.height = trayH + "px";
-  } else {
-    trayBox.hidden = true; /* no tray: pieces are scattered around the board */
-  }
-  trayBox.classList.toggle("one-by-one", oneByOne);
+  applyStageFurniture(L, boardW, boardH, oneByOne);
   ghostImg.src = entry.src;
   ghostImg.style.opacity = game.ghostOn ? GHOST_OPACITY : "0";
   gridLines.style.backgroundSize = cellW + "px " + cellH + "px";
@@ -1651,7 +1608,6 @@ function buildGame(entry, img, saved){
 
   pieces.forEach(function(p){ positionPiece(p); });
   if (oneByOne) applyOneByOne(true);
-  updateStats();
   updateSwapButton();
 }
 /* Show only the locked pieces plus the current loose piece in the tray,
@@ -1690,7 +1646,6 @@ function presentNextPiece(){
   void p.el.offsetWidth;
   p.el.classList.add("pop-in");
   soundPop();
-  saveGameSoon();
   updateSwapButton();
 }
 /* Swap button: only in one-by-one mode. Sends the current piece to the
@@ -1793,12 +1748,129 @@ function applyScale(){
   stageScroll.scrollLeft = 0;
   stageScroll.scrollTop = 0;
 }
-var resizeTimer = null;
-window.addEventListener("resize", function(){
+/* ============================== rotate / resize relayout ============================== */
+/* Rotating the phone/tablet (or resizing the window) mid-puzzle must not
+   just shrink the old layout to fit: the board is re-centred and made as
+   large as the new orientation allows, the tray moves below/beside it,
+   and loose pieces are scattered around it again. Locked pieces stay
+   locked on their cells, connected groups keep their shape and angles,
+   and the one-by-one queue/current piece are untouched. A piece being
+   dragged stays in the hand: it is kept (clamped inside the new stage)
+   and the drag is re-based so it keeps following the finger. */
+function clampGroupIntoWorld(groupId){
+  var ps = groupPieces(groupId);
+  if (!ps.length) return;
+  var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  ps.forEach(function(pc){
+    minX = Math.min(minX, pc.x); minY = Math.min(minY, pc.y);
+    maxX = Math.max(maxX, pc.x + game.cellW);
+    maxY = Math.max(maxY, pc.y + game.cellH);
+  });
+  var dx = 0, dy = 0;
+  if (minX < 0) dx = -minX;
+  else if (maxX > game.worldW) dx = game.worldW - maxX;
+  if (minY < 0) dy = -minY;
+  else if (maxY > game.worldH) dy = game.worldH - maxY;
+  if (dx || dy) ps.forEach(function(pc){ pc.x += dx; pc.y += dy; });
+}
+function relayoutForScreen(){
   if (!game || playView.hidden) return;
+  var contW = stageScroll.clientWidth, contH = stageScroll.clientHeight;
+  if (!contW || !contH) return;
+  game.layoutContW = contW; game.layoutContH = contH;
+  var L = computeLayout({
+    oneByOne:game.oneByOne, boardW:game.boardW, boardH:game.boardH,
+    cellW:game.cellW, cellH:game.cellH, pad:game.pad,
+    contW:contW, contH:contH,
+    looseCount:Math.max(0, game.total - game.lockedCount),
+    rotateOn:game.rotateOn, ampAbs:game.ampAbs,
+    cols:game.cols, rows:game.rows
+  });
+  game.layoutKind = L.kind;
+  game.worldW = L.worldW; game.worldH = L.worldH;
+  game.boardX = L.boardX; game.boardY = L.boardY;
+  game.trayX = L.trayX; game.trayY = L.trayY;
+  game.trayW = L.trayW; game.trayH = L.trayH;
+  game.trayCenterX = L.trayX + L.trayW / 2;
+  game.trayCenterY = L.trayY + L.trayH / 2;
+  applyStageFurniture(L, game.boardW, game.boardH, game.oneByOne);
+  hintMarker.hidden = true;
+  hintMarker.classList.remove("snap-target");
+  var dragGroupId = drag ? drag.groupId : null;
+  game.pieces.forEach(function(pc){
+    pc.homeX = game.boardX + pc.col * game.cellW;
+    pc.homeY = game.boardY + pc.row * game.cellH;
+    if (pc.locked){ pc.x = pc.homeX; pc.y = pc.homeY; }
+  });
+  if (game.oneByOne){
+    if (dragGroupId !== null){
+      /* keep the held piece where it is (inside the new stage);
+         everything else follows the new tray/board */
+      applyOneByOne(false);
+      clampGroupIntoWorld(dragGroupId);
+      groupPieces(dragGroupId).forEach(positionPiece);
+    } else {
+      applyOneByOne(true); /* current piece back into the moved tray */
+    }
+  } else {
+    scatterPiecesAround(
+      game.pieces.filter(function(pc){
+        return !pc.locked && pc.group !== dragGroupId;
+      }),
+      { worldW:L.worldW, worldH:L.worldH,
+        boardX:L.boardX, boardY:L.boardY,
+        boardW:game.boardW, boardH:game.boardH,
+        cellW:game.cellW, cellH:game.cellH, pad:game.pad,
+        cols:game.cols, rows:game.rows,
+        rotateOn:game.rotateOn, ampAbs:game.ampAbs });
+    if (dragGroupId !== null) clampGroupIntoWorld(dragGroupId);
+    game.pieces.forEach(positionPiece);
+  }
+  if (drag){
+    /* Re-base the drag on the pieces' new positions and the finger's
+       last spot, so the next move continues from here instead of
+       jumping back to the pre-rotation coordinates. */
+    drag.starts = new Map();
+    groupPieces(drag.groupId).forEach(function(pc){
+      drag.starts.set(pc.id, { x:pc.x, y:pc.y });
+    });
+    drag.startClientX = drag.lastClientX;
+    drag.startClientY = drag.lastClientY;
+  }
+  applyScale();
+  updateSwapButton();
+}
+var resizeTimer = null, resizeTimer2 = null;
+function relayoutIfScreenChanged(){
+  if (!game || playView.hidden) return;
+  var contW = stageScroll.clientWidth, contH = stageScroll.clientHeight;
+  if (!contW || !contH) { applyScale(); return; }
+  /* Small height wobbles (browser chrome showing/hiding) only need a
+     re-scale; re-scattering the pieces for those would be noise. A
+     rotation or a real resize changes a side by far more than this. */
+  if (Math.abs(contW - game.layoutContW) < 28 &&
+      Math.abs(contH - game.layoutContH) < 28){
+    applyScale();
+    return;
+  }
+  relayoutForScreen();
+}
+function onScreenResize(){
+  if (!game || playView.hidden) return;
+  applyScale(); /* fit the old layout instantly, then rearrange */
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(function(){ applyScale(); }, 80);
+  resizeTimer = setTimeout(relayoutIfScreenChanged, 140);
+}
+window.addEventListener("resize", onScreenResize);
+window.addEventListener("orientationchange", function(){
+  /* Dimensions can lag the event on iOS: check again a little later. */
+  onScreenResize();
+  clearTimeout(resizeTimer2);
+  resizeTimer2 = setTimeout(relayoutIfScreenChanged, 450);
 });
+if (window.visualViewport){
+  window.visualViewport.addEventListener("resize", onScreenResize);
+}
 
 /* ============================== play-screen lock ============================== */
 /* While playing, the screen must not move at all: no scrolling, panning,
@@ -1958,8 +2030,7 @@ function onDragEnd(ev){
   if (finishedDrag.moved >= 7){
     game.moves++;
     snapCheck(finishedDrag.groupId);
-    updateStats();
-  }
+    }
 }
 
 /* ============================== snap / merge / lock ============================== */
@@ -1990,7 +2061,6 @@ function lockGroup(groupId){
     setTimeout(function(){ p.el.classList.remove("just-locked"); }, 700);
   });
   if (selectedGroupId === groupId) selectGroup(null);
-  updateStats();
   updateSwapButton();
   if (game.lockedCount >= game.total){ onComplete(); return; }
   if (game.oneByOne){
@@ -2093,8 +2163,7 @@ function rotateGroup(groupId){
   });
   game.moves++;
   soundRotate();
-  updateStats();
-  setTimeout(function(){ snapCheck(groupId); updateStats(); }, 170);
+  setTimeout(function(){ snapCheck(groupId); }, 170);
 }
 document.addEventListener("keydown", function(ev){
   if (ev.key === "Escape"){
@@ -2106,10 +2175,6 @@ document.addEventListener("keydown", function(ev){
 });
 
 /* ============================== hint ============================== */
-function updateStats(){
-  if (!game) return;
-  saveGameSoon();
-}
 $("swapBtn").addEventListener("click", swapPiece);
 $("hintBtn").addEventListener("click", function(){
   if (!game || game.finished) return;
@@ -2119,7 +2184,6 @@ $("hintBtn").addEventListener("click", function(){
   if (!candidates.length) return;
   var p = candidates[Math.floor(Math.random() * candidates.length)];
   game.hints++;
-  saveGameSoon();
   hintMarker.hidden = false;
   hintMarker.style.left = p.homeX + "px";
   hintMarker.style.top = p.homeY + "px";
@@ -2137,28 +2201,6 @@ $("hintBtn").addEventListener("click", function(){
   }, 2600);
 });
 
-/* two-step confirm buttons */
-function armable(btn, armedText, action){
-  var original = btn.innerHTML, timerId = null, armed = false;
-  btn.addEventListener("click", function(){
-    if (!armed){
-      armed = true;
-      btn.textContent = armedText;
-      btn.classList.add("armed");
-      timerId = setTimeout(disarm, 3200);
-    } else {
-      disarm();
-      action();
-    }
-  });
-  function disarm(){
-    armed = false;
-    btn.innerHTML = original;
-    btn.classList.remove("armed");
-    clearTimeout(timerId);
-  }
-  return disarm;
-}
 /* Long-press only, so a child cannot open settings or leave by
    accident. Keyboard activation (click with detail 0) still works. */
 var longPressHintAt = 0;
@@ -2208,7 +2250,6 @@ function restartGame(){
   });
 }
 function backToSetup(){
-  saveGameNow();
   timerStop();
   game = null;
   updateSwapButton();
@@ -2260,9 +2301,7 @@ $("modalOverlay").addEventListener("click", function(ev){ if (ev.target === this
 function onComplete(){
   game.finished = true;
   updateSwapButton();
-  clearSavedGame();
   timerPause();
-  clearInterval(timer.interval);
   soundComplete();
   launchConfetti();
   var entry = game.entry;
@@ -2332,60 +2371,27 @@ function launchConfetti(){
   requestAnimationFrame(frame);
 }
 
-/* ============================== start / resume ============================== */
-function startGame(entry, saved){
+/* ============================== start ============================== */
+/* Tapping an image always starts a brand-new puzzle; in-progress
+   puzzles are not saved. */
+function startGame(entry){
   if (starting) return;
   starting = true;
   loadEntryImage(entry).then(function(img){
     setupView.hidden = true;
     playView.hidden = false;
     setPlayScreenLock(true);
-    buildGame(entry, img, saved || null);
+    buildGame(entry, img);
     zoomFactor = 1;
     requestAnimationFrame(function(){
       applyScale();
       stageScroll.scrollLeft = 0; stageScroll.scrollTop = 0;
     });
-    timerStart(saved ? saved.elapsedMs || 0 : 0);
-    saveGameSoon();
-    if (saved) toast("つづきから あそぼう");
+    timerStart();
   }).catch(function(){
     toast("画像を読み込めませんでした。別の画像をお試しください");
   }).then(function(){ starting = false; });
 }
-function requestStart(entry){
-  if (hasProgress(savedGame)){
-    openModal({
-      title: "途中のパズルがあります",
-      text: "新しく始めると、途中のパズルは消えます。",
-      img: entry.src, alt: entry.alt || entry.name,
-      primaryText: "新しく始める",
-      secondaryText: "続きから遊ぶ",
-      closeText: "キャンセル",
-      onPrimary: function(){ clearSavedGame(); startGame(entry, null); },
-      onSecondary: function(){ resumeGame(); }
-    });
-    return;
-  }
-  startGame(entry, null);
-}
-function resumeGame(){
-  if (!savedGame) return;
-  var entry = findEntry(savedGame.entryId);
-  if (!entry){
-    clearSavedGame();
-    refreshSetup();
-    toast("途中のパズルの画像が見つかりませんでした");
-    return;
-  }
-  startGame(entry, savedGame);
-}
-$("resumeBtn").addEventListener("click", resumeGame);
-armable($("discardBtn"), "本当に破棄する？", function(){
-  clearSavedGame();
-  refreshSetup();
-  toast("途中のパズルを破棄しました");
-});
 
 /* ============================== settings sheet ============================== */
 var settingsOpener = null;
@@ -2407,16 +2413,13 @@ $("settingsOverlay").addEventListener("click", function(ev){
   if (ev.target === this) closeSettings();
 });
 
-/* pause + save when the page is hidden or closed */
+/* pause the completion timer while the page is hidden */
 document.addEventListener("visibilitychange", function(){
   if (document.hidden){
-    if (game && !playView.hidden){ timerPause(); saveGameNow(); }
+    if (game && !playView.hidden) timerPause();
   } else if (game && !playView.hidden && !game.finished){
     timerResume();
   }
-});
-window.addEventListener("pagehide", function(){
-  if (game) saveGameNow();
 });
 
 /* ============================== cloud sync (Supabase) ============================== */
@@ -2490,8 +2493,8 @@ function updateCloudUI(){
   var note = $("storageNote");
   if (note && storageAvailable){
     note.textContent = cloudSession
-      ? "ログイン中のため、追加した画像はクラウドに保存され、ほかの端末と共有されます。端末内にも保存されるのでオフラインでも表示できます。途中のパズルはこの端末に保存されます。"
-      : "未ログインの間、追加した画像はこの端末のブラウザにだけ保存されます。ログインするとクラウドにも保存され、ほかの端末と共有されます。途中のパズルはこの端末に保存されます。ブラウザのサイトデータを消すと、端末内の保存は消えます。";
+      ? "ログイン中のため、追加した画像はクラウドに保存され、ほかの端末と共有されます。端末内にも保存されるのでオフラインでも表示できます。"
+      : "未ログインの間、追加した画像はこの端末のブラウザにだけ保存されます。ログインするとクラウドにも保存され、ほかの端末と共有されます。ブラウザのサイトデータを消すと、端末内の保存は消えます。";
   }
 }
 function setCloudMsg(text, isError){
@@ -3014,7 +3017,7 @@ persistedReady.then(initCloud);
 /* Cache the page and preset images so a later visit can work offline where
    the hosting allows a service worker to control the page. Registration is
    best-effort: where it is not allowed, the puzzle still runs normally and
-   saved images/progress remain available from IndexedDB. */
+   saved images remain available from IndexedDB. */
 function registerOffline(){
   try {
     if ("caches" in window){
