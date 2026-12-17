@@ -26,7 +26,15 @@
     font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;
     padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
   }
-  body.playing{height:100vh; height:100dvh; overflow:hidden; padding-bottom:0}
+  /* Play screen is fully locked: no page scroll, rubber-banding,
+     pull-to-refresh, pan or pinch/double-tap zoom while dragging pieces.
+     Scoped to .playing so the home screen and settings sheet still scroll. */
+  html.playing{overflow:hidden; overscroll-behavior:none}
+  body.playing{
+    position:fixed; inset:0; width:100%;
+    height:100vh; height:100dvh; overflow:hidden; padding-bottom:0;
+    overscroll-behavior:none; touch-action:none;
+  }
   [hidden]{display:none !important}
   button{font:inherit; color:inherit; cursor:pointer; -webkit-tap-highlight-color:transparent}
   button:focus-visible, [tabindex]:focus-visible{outline:3px solid var(--accent2); outline-offset:2px}
@@ -166,7 +174,12 @@
   .sheet-foot .btn-primary{width:100%}
 
   /* ---------- play ---------- */
-  #playView{display:flex; flex-direction:column; height:100vh; height:100dvh}
+  #playView{
+    display:flex; flex-direction:column; height:100vh; height:100dvh;
+    overflow:hidden; overscroll-behavior:none; touch-action:none;
+    user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+  }
+  #playView *{touch-action:none}
   .toolbar{
     order:2; flex:none; background:var(--surface); border-top:2px solid var(--line);
     padding:6px 14px calc(6px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
@@ -187,8 +200,11 @@
   #swapBtn:disabled{background:#ffffff; border-color:var(--line); color:var(--muted); cursor:default}
   #swapBtn:disabled:active{transform:none}
 
+  /* The stage is scaled to fit this box exactly (see fitScale), so it
+     never needs to scroll: overflow hidden keeps it pinned in place. */
   #stageScroll{
-    order:1; flex:1; min-height:0; overflow:auto; display:flex; overscroll-behavior:contain;
+    order:1; flex:1; min-height:0; overflow:hidden; display:flex;
+    overscroll-behavior:none; touch-action:none;
   }
   #stageSizer{margin:auto; flex:none; position:relative}
   #stage{position:absolute; left:0; top:0; transform-origin:0 0; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none}
@@ -1766,31 +1782,81 @@ function fitScale(){
   var w = stageScroll.clientWidth - 4, h = stageScroll.clientHeight - 4;
   return Math.max(0.05, Math.min(w / game.worldW, h / game.worldH));
 }
-function applyScale(keepCenter){
+function applyScale(){
   if (!game) return;
-  var rect = stageScroll.getBoundingClientRect();
-  var cx = keepCenter ? (stageScroll.scrollLeft + rect.width / 2) / scale : 0;
-  var cy = keepCenter ? (stageScroll.scrollTop + rect.height / 2) / scale : 0;
   scale = fitScale() * zoomFactor;
   stageSizer.style.width = game.worldW * scale + "px";
   stageSizer.style.height = game.worldH * scale + "px";
   stage.style.transform = "scale(" + scale + ")";
-  if (keepCenter){
-    stageScroll.scrollLeft = cx * scale - rect.width / 2;
-    stageScroll.scrollTop = cy * scale - rect.height / 2;
-  }
+  /* Centring is done by the sizer's auto margins; the scroll offsets
+     stay pinned at 0 so the board can never drift. */
+  stageScroll.scrollLeft = 0;
+  stageScroll.scrollTop = 0;
 }
 var resizeTimer = null;
 window.addEventListener("resize", function(){
   if (!game || playView.hidden) return;
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(function(){ applyScale(true); }, 80);
+  resizeTimer = setTimeout(function(){ applyScale(); }, 80);
 });
 
+/* ============================== play-screen lock ============================== */
+/* While playing, the screen must not move at all: no scrolling, panning,
+   pinch zoom, double-tap zoom or pull-to-refresh, including on iOS
+   Safari (which ignores touch-action in some cases and uses its own
+   gesture events). The lock is scoped to the play screen; the home
+   screen and settings sheet keep their normal scrolling and zoom. */
+var viewportMeta = document.querySelector('meta[name="viewport"]');
+var viewportHome = viewportMeta ? viewportMeta.getAttribute("content") : "";
+var viewportPlay = "width=device-width, initial-scale=1, maximum-scale=1, " +
+                   "user-scalable=no, viewport-fit=cover";
+function isPlaying(){ return document.body.classList.contains("playing"); }
+function setPlayScreenLock(on){
+  document.documentElement.classList.toggle("playing", on);
+  document.body.classList.toggle("playing", on);
+  if (viewportMeta) viewportMeta.setAttribute("content", on ? viewportPlay : viewportHome);
+  if (on){
+    window.scrollTo(0, 0);
+    stageScroll.scrollLeft = 0;
+    stageScroll.scrollTop = 0;
+  }
+}
+function inScrollableOverlay(ev){
+  /* The completion modal may still scroll its own contents. */
+  return !!(ev.target && ev.target.closest &&
+            ev.target.closest(".modal, .sheet"));
+}
+/* touch-action:none (CSS) covers most browsers; preventing the default
+   on touchmove is what reliably stops iOS Safari from scrolling,
+   rubber-banding or pull-to-refreshing mid-drag. Taps and long-presses
+   still work because touchstart/touchend are left alone. */
+document.addEventListener("touchmove", function(ev){
+  if (isPlaying() && !inScrollableOverlay(ev)) ev.preventDefault();
+}, { passive:false });
+/* iOS Safari pinch zoom fires proprietary gesture events. */
+["gesturestart", "gesturechange", "gestureend"].forEach(function(type){
+  document.addEventListener(type, function(ev){
+    if (isPlaying() && !inScrollableOverlay(ev)) ev.preventDefault();
+  }, { passive:false });
+});
+/* Desktop/trackpad: no wheel scrolling or ctrl-wheel zoom while playing. */
+document.addEventListener("wheel", function(ev){
+  if (isPlaying() && !inScrollableOverlay(ev)) ev.preventDefault();
+}, { passive:false });
+/* Belt and braces: if anything still nudges a scroll offset, pin it back. */
+stageScroll.addEventListener("scroll", function(){
+  if (stageScroll.scrollLeft !== 0) stageScroll.scrollLeft = 0;
+  if (stageScroll.scrollTop !== 0) stageScroll.scrollTop = 0;
+});
+window.addEventListener("scroll", function(){
+  if (isPlaying() && (window.scrollX !== 0 || window.scrollY !== 0)){
+    window.scrollTo(0, 0);
+  }
+}, { passive:true });
+
 /* ============================== drag ============================== */
-var drag = null;      /* {pointerId, groupId, startClientX/Y, startScrollL/T, starts:Map, lastClientX/Y, moved, downAt} */
+var drag = null;      /* {pointerId, groupId, startClientX/Y, starts:Map, lastClientX/Y, moved, downAt} */
 var lastTap = { pieceId:-1, at:0 };
-var dragRaf = null;
 
 function onPiecePointerDown(ev, piece){
   if (!game || game.finished || piece.locked) return;
@@ -1809,21 +1875,19 @@ function onPiecePointerDown(ev, piece){
     pointerId: ev.pointerId, groupId: piece.group, pieceId: piece.id,
     startClientX: ev.clientX, startClientY: ev.clientY,
     lastClientX: ev.clientX, lastClientY: ev.clientY,
-    startScrollL: stageScroll.scrollLeft, startScrollT: stageScroll.scrollTop,
     starts: starts, moved: 0, downAt: Date.now()
   };
   try { piece.el.setPointerCapture(ev.pointerId); } catch (e) {}
   piece.el.addEventListener("pointermove", onDragMove);
   piece.el.addEventListener("pointerup", onDragEnd);
   piece.el.addEventListener("pointercancel", onDragEnd);
-  startDragAutoScroll();
 }
 function updateDragPosition(){
   if (!drag) return;
-  var dx = (drag.lastClientX - drag.startClientX +
-            (stageScroll.scrollLeft - drag.startScrollL)) / scale;
-  var dy = (drag.lastClientY - drag.startClientY +
-            (stageScroll.scrollTop - drag.startScrollT)) / scale;
+  /* The screen is locked while playing, so the piece simply follows
+     the finger: no scroll offset can creep into the position. */
+  var dx = (drag.lastClientX - drag.startClientX) / scale;
+  var dy = (drag.lastClientY - drag.startClientY) / scale;
   drag.moved = Math.max(drag.moved, Math.hypot(dx * scale, dy * scale));
   var ps = groupPieces(drag.groupId);
   ps.forEach(function(p){
@@ -1861,33 +1925,14 @@ function updateDragPosition(){
 }
 function onDragMove(ev){
   if (!drag || ev.pointerId !== drag.pointerId) return;
+  ev.preventDefault();
   drag.lastClientX = ev.clientX; drag.lastClientY = ev.clientY;
   updateDragPosition();
-}
-function startDragAutoScroll(){
-  cancelAnimationFrame(dragRaf);
-  function step(){
-    if (!drag) return;
-    var rect = stageScroll.getBoundingClientRect();
-    var edge = 54, speed = 15, sx = 0, sy = 0;
-    if (drag.lastClientX < rect.left + edge) sx = -speed;
-    else if (drag.lastClientX > rect.right - edge) sx = speed;
-    if (drag.lastClientY < rect.top + edge) sy = -speed;
-    else if (drag.lastClientY > rect.bottom - edge) sy = speed;
-    if (sx || sy){
-      stageScroll.scrollLeft += sx;
-      stageScroll.scrollTop += sy;
-      updateDragPosition();
-    }
-    dragRaf = requestAnimationFrame(step);
-  }
-  dragRaf = requestAnimationFrame(step);
 }
 function onDragEnd(ev){
   if (!drag || ev.pointerId !== drag.pointerId) return;
   var finishedDrag = drag;
   drag = null;
-  cancelAnimationFrame(dragRaf);
   var piece = game.pieces[finishedDrag.pieceId];
   piece.el.removeEventListener("pointermove", onDragMove);
   piece.el.removeEventListener("pointerup", onDragEnd);
@@ -2084,17 +2129,8 @@ $("hintBtn").addEventListener("click", function(){
   void p.el.offsetWidth;
   p.el.classList.add("hint-flash");
   bringToFront(p.group);
-  /* scroll the piece into view if it is off-screen */
-  var rect = stageScroll.getBoundingClientRect();
-  var px = (p.x + game.cellW / 2) * scale, py = (p.y + game.cellH / 2) * scale;
-  if (px < stageScroll.scrollLeft || px > stageScroll.scrollLeft + rect.width ||
-      py < stageScroll.scrollTop || py > stageScroll.scrollTop + rect.height){
-    stageScroll.scrollTo({
-      left: Math.max(0, px - rect.width / 2),
-      top: Math.max(0, py - rect.height / 2),
-      behavior: "smooth"
-    });
-  }
+  /* The whole stage always fits on the locked screen, so the hinted
+     piece is already in view; nothing scrolls. */
   setTimeout(function(){
     hintMarker.hidden = true;
     p.el.classList.remove("hint-flash");
@@ -2165,7 +2201,7 @@ function restartGame(){
   loadEntryImage(entry).then(function(img){
     buildGame(entry, img);
     zoomFactor = 1;
-    applyScale(false);
+    applyScale();
     stageScroll.scrollLeft = 0; stageScroll.scrollTop = 0;
     timerStart();
     toast("あたらしく はじめるよ");
@@ -2178,7 +2214,7 @@ function backToSetup(){
   updateSwapButton();
   playView.hidden = true;
   setupView.hidden = false;
-  document.body.classList.remove("playing");
+  setPlayScreenLock(false);
   refreshSetup();
   window.scrollTo(0, 0);
 }
@@ -2303,11 +2339,11 @@ function startGame(entry, saved){
   loadEntryImage(entry).then(function(img){
     setupView.hidden = true;
     playView.hidden = false;
-    document.body.classList.add("playing");
+    setPlayScreenLock(true);
     buildGame(entry, img, saved || null);
     zoomFactor = 1;
     requestAnimationFrame(function(){
-      applyScale(false);
+      applyScale();
       stageScroll.scrollLeft = 0; stageScroll.scrollTop = 0;
     });
     timerStart(saved ? saved.elapsedMs || 0 : 0);
