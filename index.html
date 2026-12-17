@@ -1050,12 +1050,14 @@ function shuffle(arr){
   return arr;
 }
 
-/* "1つずつ出す" off: the board sits in the middle of the stage and the
-   loose pieces are scattered in the space around it (above, below, left
-   and right), at exactly one board cell in size. Pieces never overlap
-   the board and never leave the stage; when there are too many pieces
-   for the ring around the board they may overlap each other, spread as
-   evenly as possible. Connected groups are moved
+/* "1つずつ出す" off: the board sits in the middle of the stage, sized
+   to fill the screen's short dimension (full height in landscape, full
+   width in portrait), and the loose pieces are scattered in whatever
+   space that leaves around it: left/right in landscape, above/below in
+   portrait. Pieces are exactly one board cell in size and never leave
+   the stage; when the ring around the board is thinner than a piece
+   they overlap the board's edge (and each other) a little rather than
+   shrinking the board. Connected groups are moved
    as one cluster so their relative positions are kept. */
 function scatterPiecesAround(pieces, o){
   var byGroup = new Map();
@@ -1101,13 +1103,16 @@ function scatterPiecesAround(pieces, o){
   if (!items.length) return;
 
   var boardCX = o.boardX + o.boardW / 2, boardCY = o.boardY + o.boardH / 2;
-  /* A side can only take pieces if its strip is thick enough for a whole
-     piece including its tabs; otherwise pieces there would have to cover
-     the board or leave the stage, so that side gets none. The board is
-     sized to leave at least one usable pair of sides (see buildGame):
-     on a tall screen that is top/bottom, on a wide screen left/right.
-     Capacity is the strip area in piece units, so pieces may overlap a
-     little when the ring is tight instead of shrinking the board. */
+  /* Which sides get pieces follows the space the full-size board leaves:
+     in landscape the leftover strips are left/right, in portrait they
+     are above/below. A strip counts as usable once it is at least about
+     half a piece thick -- thinner than that and pieces there would
+     mostly cover the board, so that pair of sides gets none. (Requiring
+     a whole piece plus tabs to fit, as before, left no usable side on
+     many screens and the board was shrunk to make room, which looked
+     like the whole puzzle had simply been scaled down.) Capacity is
+     the strip area in piece units, so pieces may overlap a little when
+     the ring is tight instead of shrinking the board. */
   var extSumX = o.ampAbs * (o.cols >= 3 ? 2 : 1);
   var extSumY = o.ampAbs * (o.rows >= 3 ? 2 : 1);
   /* a rotated piece swaps its width and height, so the strip must fit
@@ -1116,8 +1121,8 @@ function scatterPiecesAround(pieces, o){
   var fitH = o.rotateOn ? Math.max(o.cellW, o.cellH) : o.cellH;
   if (o.rotateOn) extSumX = extSumY = Math.max(extSumX, extSumY);
   var ringX = o.boardX, ringY = o.boardY;
-  var sideUsable = ringX >= fitW + extSumX + 12;
-  var topUsable = ringY >= fitH + extSumY + 12;
+  var sideUsable = ringX >= (fitW + extSumX + 12) * 0.45;
+  var topUsable = ringY >= (fitH + extSumY + 12) * 0.45;
   /* corner area belongs to both a top/bottom and a side strip; count it
      once, for whichever decomposition holds more */
   var topCap = topUsable ? ringY * o.worldW / (o.cellW * o.cellH) : 0;
@@ -1127,11 +1132,20 @@ function scatterPiecesAround(pieces, o){
     if (topCap >= sideCap) sideCap = Math.max(0, sideCap - 2 * corner);
     else topCap = Math.max(0, topCap - 2 * corner);
   }
+  if (!sideUsable && !topUsable){
+    /* The screen's aspect is close to the board's, so the full-size
+       board leaves only a sliver on every side. Spread the pieces
+       around all four edges (overlapping the board's edge) in
+       proportion to how many piece-lengths each edge holds. */
+    sideUsable = topUsable = true;
+    topCap = Math.max(1, Math.floor(o.worldW / o.cellW));
+    sideCap = Math.max(1, Math.floor(o.worldH / o.cellH));
+  }
   var zones = [
-    { name: "top",    cap: Math.floor(topCap), quota: 0 },
-    { name: "bottom", cap: Math.floor(topCap), quota: 0 },
-    { name: "left",   cap: Math.floor(sideCap), quota: 0 },
-    { name: "right",  cap: Math.floor(sideCap), quota: 0 }
+    { name: "top",    cap: topUsable ? Math.max(1, Math.floor(topCap)) : 0, quota: 0 },
+    { name: "bottom", cap: topUsable ? Math.max(1, Math.floor(topCap)) : 0, quota: 0 },
+    { name: "left",   cap: sideUsable ? Math.max(1, Math.floor(sideCap)) : 0, quota: 0 },
+    { name: "right",  cap: sideUsable ? Math.max(1, Math.floor(sideCap)) : 0, quota: 0 }
   ];
   /* share the pieces between the usable sides: at least one per usable
      side when there are enough pieces, the rest in proportion to how
@@ -1224,6 +1238,28 @@ function scatterPiecesAround(pieces, o){
              ok: xMax >= xMin && yMax >= yMin };
   }
 
+  /* When the strip on the assigned side is thinner than a piece (the
+     usual case now that the board fills the screen's short dimension),
+     the piece hugs that edge of the stage -- overlapping the board's
+     edge by whatever does not fit -- and may slide along the whole
+     edge, so several pieces on one side spread out instead of stacking
+     at its middle. The piece itself always stays inside the stage. */
+  function edgeRange(item, zone){
+    var capExt = o.pad * 0.3, m = 2;
+    var eL = Math.min(item.extL, capExt), eR = Math.min(item.extR, capExt);
+    var eT = Math.min(item.extT, capExt), eB = Math.min(item.extB, capExt);
+    var xMin = item.effW / 2 + eL + m;
+    var xMax = o.worldW - item.effW / 2 - eR - m;
+    var yMin = item.effH / 2 + eT + m;
+    var yMax = o.worldH - item.effH / 2 - eB - m;
+    if (xMax < xMin) xMin = xMax = o.worldW / 2;
+    if (yMax < yMin) yMin = yMax = o.worldH / 2;
+    if (zone === "top")    return { xMin:xMin, xMax:xMax, yMin:yMin, yMax:yMin, ok:true };
+    if (zone === "bottom") return { xMin:xMin, xMax:xMax, yMin:yMax, yMax:yMax, ok:true };
+    if (zone === "left")   return { xMin:xMin, xMax:xMin, yMin:yMin, yMax:yMax, ok:true };
+    return { xMin:xMax, xMax:xMax, yMin:yMin, yMax:yMax, ok:true };
+  }
+
   var placed = []; /* centers of items already scattered */
   var normX = o.cellW, normY = o.cellH;
 
@@ -1244,48 +1280,7 @@ function scatterPiecesAround(pieces, o){
     }
     var strictOk = range.ok;
     if (!range.ok) range = centerRange(item, zone, true);
-    if (!range.ok){
-      /* A cluster too big for every side strip may still fit in a
-         corner, clear of the board (its tabs may touch the stage
-         edge). Only if no corner works, park it at the middle of its
-         side, still inside the stage, overlapping as little as
-         possible. */
-      var cornerPts = [
-        { x:item.effW / 2 + 2, y:item.effH / 2 + 2 },
-        { x:o.worldW - item.effW / 2 - 2, y:item.effH / 2 + 2 },
-        { x:item.effW / 2 + 2, y:o.worldH - item.effH / 2 - 2 },
-        { x:o.worldW - item.effW / 2 - 2, y:o.worldH - item.effH / 2 - 2 }
-      ].filter(function(pt){
-        return pt.x - item.effW / 2 >= 0 && pt.y - item.effH / 2 >= 0 &&
-          pt.x + item.effW / 2 <= o.worldW && pt.y + item.effH / 2 <= o.worldH &&
-          (pt.x + item.effW / 2 <= o.boardX + 2 ||
-           pt.x - item.effW / 2 >= o.boardX + o.boardW - 2 ||
-           pt.y + item.effH / 2 <= o.boardY + 2 ||
-           pt.y - item.effH / 2 >= o.boardY + o.boardH - 2);
-      });
-      if (cornerPts.length){
-        cornerPts.sort(function(p1, p2){
-          function nearest(pt){
-            var d = Infinity;
-            placed.forEach(function(pc){
-              d = Math.min(d, Math.hypot(pt.x - pc.x, pt.y - pc.y));
-            });
-            return d;
-          }
-          return nearest(p2) - nearest(p1);
-        });
-        var cp = cornerPts[0];
-        range = { xMin: cp.x, xMax: cp.x, yMin: cp.y, yMax: cp.y, ok: true };
-      } else {
-        var cx = zone === "left" ? o.boardX / 2 :
-                 zone === "right" ? o.boardX + o.boardW + o.boardX / 2 : boardCX;
-        var cy = zone === "top" ? o.boardY / 2 :
-                 zone === "bottom" ? o.boardY + o.boardH + o.boardY / 2 : boardCY;
-        cx = Math.max(item.effW / 2, Math.min(o.worldW - item.effW / 2, cx));
-        cy = Math.max(item.effH / 2, Math.min(o.worldH - item.effH / 2, cy));
-        range = { xMin: cx, xMax: cx, yMin: cy, yMax: cy, ok: true };
-      }
-    }
+    if (!range.ok) range = edgeRange(item, zone);
     var slotCandidates = strictOk ? zoneObj.slots.filter(function(slot){
       return slot.x >= range.xMin && slot.x <= range.xMax &&
              slot.y >= range.yMin && slot.y <= range.yMax;
@@ -1392,9 +1387,9 @@ function computeLayout(o){
     /* Tray is just big enough for one piece including its tabs, with a
        few units to spare; margins and the board/tray gap are minimal,
        so the board takes almost all the remaining space. */
-    var trayW = o.cellW + o.pad * 2 + 12;
-    var trayH = o.cellH + o.pad * 2 + 12;
-    var margin = 6, gap = 10;
+    var trayW = o.cellW + o.pad * 2 + 6;
+    var trayH = o.cellH + o.pad * 2 + 6;
+    var margin = 4, gap = 6;
     /* choose tray below vs beside, whichever shows the board bigger:
        below on a tall (portrait) screen, beside on a wide one */
     function layout(kind){
@@ -1415,52 +1410,19 @@ function computeLayout(o){
     function boardDisplay(l){ return boardW * Math.min(o.contW / l.worldW, o.contH / l.worldH); }
     return boardDisplay(beside) > boardDisplay(below) * 1.005 ? beside : below;
   }
-  /* Board dead centre and as large as possible. The stage matches the
-     screen's aspect, so on a tall screen the leftover space is above
-     and below the board (pieces scatter there, board nearly full
-     width) and on a wide screen it is left and right. Only when the
-     screen aspect is close to the board's is there no natural leftover:
-     then the stage grows (board shrinks) just until at least one pair
-     of side strips fits a whole piece with its tabs, so pieces never
-     cover the board or leave the screen. Growing further only to stop
-     pieces overlapping each other is capped, since a little overlap
-     is fine and a bigger board matters more. */
+  /* Board dead centre, filling the screen's short dimension: the stage
+     matches the screen's aspect exactly and the board touches it (bar
+     a few units for its border) on the limiting axis -- full height in
+     landscape, full width in portrait. The stage is never grown beyond
+     that to make room for pieces: growing it shrank the board, which
+     looked like the whole puzzle had simply been scaled down with big
+     empty margins. Instead the pieces scatter into whatever leftover
+     space there is (left/right in landscape, above/below in portrait)
+     and overlap the board's edge or each other a little when that
+     space is thinner than a piece. */
   var contAspect = o.contW / Math.max(1, o.contH);
-  var baseW = Math.max(boardW + 20, (boardH + 20) * contAspect);
-  var baseH = baseW / contAspect;
-  var looseCount = Math.max(0, o.looseCount || 0);
-  var extSumX = o.ampAbs * (o.cols >= 3 ? 2 : 1);
-  var extSumY = o.ampAbs * (o.rows >= 3 ? 2 : 1);
-  var fitW = o.rotateOn ? Math.max(o.cellW, o.cellH) : o.cellW;
-  var fitH = o.rotateOn ? Math.max(o.cellW, o.cellH) : o.cellH;
-  if (o.rotateOn) extSumX = extSumY = Math.max(extSumX, extSumY);
-  function ringCapacity(g){
-    var W = baseW * g, H = baseH * g;
-    var ringX = (W - boardW) / 2, ringY = (H - boardH) / 2;
-    var sideUsable = ringX >= fitW + extSumX + 12;
-    var topUsable = ringY >= fitH + extSumY + 12;
-    if (!sideUsable && !topUsable) return 0;
-    var area = 0;
-    if (sideUsable) area += 2 * ringX * H;
-    if (topUsable) area += 2 * ringY * W;
-    if (sideUsable && topUsable) area -= 4 * ringX * ringY;
-    return Math.floor(area / (o.cellW * o.cellH));
-  }
-  function smallestGrowth(cond){
-    if (cond(1)) return 1;
-    var lo = 1, hi = 2;
-    while (!cond(hi) && hi < 8){ lo = hi; hi *= 2; }
-    for (var i = 0; i < 40; i++){
-      var mid = (lo + hi) / 2;
-      if (cond(mid)) hi = mid; else lo = mid;
-    }
-    return hi;
-  }
-  var gFit = smallestGrowth(function(g){ return ringCapacity(g) > 0; });
-  var gFull = smallestGrowth(function(g){ return ringCapacity(g) >= looseCount; });
-  var maxExtraGrowth = looseCount > 24 ? 1.32 : 1.18;
-  var growth = Math.min(gFull, gFit * maxExtraGrowth);
-  var worldW = baseW * growth, worldH = baseH * growth;
+  var worldW = Math.max(boardW + 16, (boardH + 16) * contAspect);
+  var worldH = worldW / contAspect;
   return { kind:"around", worldW:worldW, worldH:worldH, trayW:0, trayH:0,
            boardX:(worldW - boardW) / 2, boardY:(worldH - boardH) / 2,
            trayX:(worldW - boardW) / 2, trayY:(worldH - boardH) / 2 };
@@ -1870,6 +1832,15 @@ window.addEventListener("orientationchange", function(){
 });
 if (window.visualViewport){
   window.visualViewport.addEventListener("resize", onScreenResize);
+}
+/* Watch the stage box itself as well: rotating the device must always
+   re-lay-out for the new orientation (board full height in landscape,
+   pieces to the sides), never just scale the old portrait layout down
+   into the middle of a wide screen. ResizeObserver fires on the box
+   changing size even if a window/orientation event is missed or its
+   dimensions lag, which is how the shrunken-board layout could stick. */
+if (window.ResizeObserver){
+  new ResizeObserver(function(){ onScreenResize(); }).observe(stageScroll);
 }
 
 /* ============================== play-screen lock ============================== */
@@ -3039,7 +3010,7 @@ function registerOffline(){
   } catch (e) { /* cache is optional */ }
   try {
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)){
-      navigator.serviceWorker.register("data:application/javascript;base64,LyogT2ZmbGluZSBjYWNoZSBmb3IgdGhlIGppZ3NhdyBwdXp6bGUuCiAgIENhY2hlcyB0aGUgcHJlc2V0IGltYWdlcyBvbiBmaXJzdCB2aXNpdCBzbyBsYXRlciB2aXNpdHMgY2FuIHdvcmsgb2ZmbGluZS4KICAgQWRkZWQgaW1hZ2VzIGFuZCBpbi1wcm9ncmVzcyBwdXp6bGVzIGFyZSBrZXB0IHNlcGFyYXRlbHkgaW4gSW5kZXhlZERCIGJ5CiAgIHRoZSBwYWdlIGl0c2VsZi4gQnVtcCBDQUNIRV9OQU1FIHdoZW4gc2hpcHBpbmcgYSBuZXcgdmVyc2lvbi4KCiAgIE5hdmlnYXRpb25zIGFuZCBIVE1MIGFyZSBuZXR3b3JrLWZpcnN0OiB3aGVuIHRoZSBkZXZpY2UgaXMgb25saW5lIHRoZQogICBmcmVzaGVzdCBwYWdlIGlzIGFsd2F5cyBzZXJ2ZWQsIGFuZCB0aGUgY2FjaGVkIGNvcHkgaXMgb25seSBhIGZhbGxiYWNrCiAgIGZvciBvZmZsaW5lIHVzZS4gKENhY2hlLWZpcnN0IEhUTUwgY291bGQga2VlcCBzZXJ2aW5nIGEgc3RhbGUgcGFnZSBhZnRlcgogICB0aGUgcHVibGlzaGVkIGxpbmsgd2FzIHVwZGF0ZWQsIG1ha2luZyB0aGUgcHV6emxlIGFwcGVhciB1bm9wZW5hYmxlLikgKi8KdmFyIENBQ0hFX05BTUUgPSAiemlndXNvcGF6dXJ1LXY5IjsKdmFyIFBSRUNBQ0hFX1VSTFMgPSBbCiAgIi4uL2luZGV4Lmh0bWwiLAogICIuL2FwcGxlLXRvdWNoLWljb24ucG5nIiwKICAiLi9pY29uLTE5Mi5wbmciLAogICIuL3ByZXNldC16b28ud2VicCIsCiAgIi4vcHJlc2V0LXZlaGljbGVzLndlYnAiLAogICIuL3ByZXNldC1zZWEud2VicCIsCiAgIi4vcHJlc2V0LWRpbm8ud2VicCIKXTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFX05BTUUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChQUkVDQUNIRV9VUkxTLm1hcChmdW5jdGlvbiAodXJsKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlLmFkZCh1cmwpLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyoga2VlcCBpbnN0YWxsaW5nICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKG5hbWVzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChuYW1lcy5tYXAoZnVuY3Rpb24gKG5hbWUpIHsKICAgICAgICByZXR1cm4gbmFtZSA9PT0gQ0FDSEVfTkFNRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKG5hbWUpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKZnVuY3Rpb24gcHV0SW5DYWNoZShyZXEsIHJlcykgewogIGlmICghcmVzIHx8ICFyZXMub2spIHJldHVybjsKICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogIGNhY2hlcy5vcGVuKENBQ0hFX05BTUUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICBjYWNoZS5wdXQocmVxLCBjb3B5KTsKICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7fSk7Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiZmV0Y2giLCBmdW5jdGlvbiAoZXZlbnQpIHsKICB2YXIgcmVxID0gZXZlbnQucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gIkdFVCIpIHJldHVybjsKICB2YXIgdXJsOwogIHRyeSB7IHVybCA9IG5ldyBVUkwocmVxLnVybCk7IH0gY2F0Y2ggKGUpIHsgcmV0dXJuOyB9CiAgaWYgKHVybC5vcmlnaW4gIT09IHNlbGYubG9jYXRpb24ub3JpZ2luKSByZXR1cm47IC8qIGZvbnRzIGV0Yy46IG5ldHdvcmssIHdpdGggcGFnZSBmYWxsYmFjayAqLwoKICB2YXIgaXNQYWdlID0gcmVxLm1vZGUgPT09ICJuYXZpZ2F0ZSIgfHwKICAgIC9cLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkgfHwgL1wvJC8udGVzdCh1cmwucGF0aG5hbWUpOwoKICBpZiAoaXNQYWdlKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0IGZvciB0aGUgcGFnZSBpdHNlbGY7IGNhY2hlIGlzIG9ubHkgYW4gb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaChyZXEpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIHB1dEluQ2FjaGUocmVxLCByZXMpOwogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVkIHx8IGNhY2hlcy5tYXRjaCgiLi4vaW5kZXguaHRtbCIsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICAgIH0pOwogICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIEltYWdlcyBhbmQgb3RoZXIgYXNzZXRzOiBjYWNoZS1maXJzdCwgcmVmcmVzaGVkIGluIHRoZSBiYWNrZ3JvdW5kLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBwdXRJbkNhY2hlKHJlcSwgcmVzKTsKICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=").then(function(reg){
+      navigator.serviceWorker.register("data:application/javascript;base64,LyogT2ZmbGluZSBjYWNoZSBmb3IgdGhlIGppZ3NhdyBwdXp6bGUuCiAgIENhY2hlcyB0aGUgcHJlc2V0IGltYWdlcyBvbiBmaXJzdCB2aXNpdCBzbyBsYXRlciB2aXNpdHMgY2FuIHdvcmsgb2ZmbGluZS4KICAgQWRkZWQgaW1hZ2VzIGFuZCBpbi1wcm9ncmVzcyBwdXp6bGVzIGFyZSBrZXB0IHNlcGFyYXRlbHkgaW4gSW5kZXhlZERCIGJ5CiAgIHRoZSBwYWdlIGl0c2VsZi4gQnVtcCBDQUNIRV9OQU1FIHdoZW4gc2hpcHBpbmcgYSBuZXcgdmVyc2lvbi4KCiAgIE5hdmlnYXRpb25zIGFuZCBIVE1MIGFyZSBuZXR3b3JrLWZpcnN0OiB3aGVuIHRoZSBkZXZpY2UgaXMgb25saW5lIHRoZQogICBmcmVzaGVzdCBwYWdlIGlzIGFsd2F5cyBzZXJ2ZWQsIGFuZCB0aGUgY2FjaGVkIGNvcHkgaXMgb25seSBhIGZhbGxiYWNrCiAgIGZvciBvZmZsaW5lIHVzZS4gKENhY2hlLWZpcnN0IEhUTUwgY291bGQga2VlcCBzZXJ2aW5nIGEgc3RhbGUgcGFnZSBhZnRlcgogICB0aGUgcHVibGlzaGVkIGxpbmsgd2FzIHVwZGF0ZWQsIG1ha2luZyB0aGUgcHV6emxlIGFwcGVhciB1bm9wZW5hYmxlLikgKi8KdmFyIENBQ0hFX05BTUUgPSAiemlndXNvcGF6dXJ1LXYxMCI7CnZhciBQUkVDQUNIRV9VUkxTID0gWwogICIuLi9pbmRleC5odG1sIiwKICAiLi9hcHBsZS10b3VjaC1pY29uLnBuZyIsCiAgIi4vaWNvbi0xOTIucG5nIiwKICAiLi9wcmVzZXQtem9vLndlYnAiLAogICIuL3ByZXNldC12ZWhpY2xlcy53ZWJwIiwKICAiLi9wcmVzZXQtc2VhLndlYnAiLAogICIuL3ByZXNldC1kaW5vLndlYnAiCl07CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRV9OQU1FKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoUFJFQ0FDSEVfVVJMUy5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIGtlZXAgaW5zdGFsbGluZyAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChuYW1lcykgewogICAgICByZXR1cm4gUHJvbWlzZS5hbGwobmFtZXMubWFwKGZ1bmN0aW9uIChuYW1lKSB7CiAgICAgICAgcmV0dXJuIG5hbWUgPT09IENBQ0hFX05BTUUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShuYW1lKTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCmZ1bmN0aW9uIHB1dEluQ2FjaGUocmVxLCByZXMpIHsKICBpZiAoIXJlcyB8fCAhcmVzLm9rKSByZXR1cm47CiAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICBjYWNoZXMub3BlbihDQUNIRV9OQU1FKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgY2FjaGUucHV0KHJlcSwgY29weSk7CiAgfSkuY2F0Y2goZnVuY3Rpb24gKCkge30pOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybDsKICB0cnkgeyB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOyB9IGNhdGNoIChlKSB7IHJldHVybjsgfQogIGlmICh1cmwub3JpZ2luICE9PSBzZWxmLmxvY2F0aW9uLm9yaWdpbikgcmV0dXJuOyAvKiBmb250cyBldGMuOiBuZXR3b3JrLCB3aXRoIHBhZ2UgZmFsbGJhY2sgKi8KCiAgdmFyIGlzUGFnZSA9IHJlcS5tb2RlID09PSAibmF2aWdhdGUiIHx8CiAgICAvXC5odG1sJC8udGVzdCh1cmwucGF0aG5hbWUpIHx8IC9cLyQvLnRlc3QodXJsLnBhdGhuYW1lKTsKCiAgaWYgKGlzUGFnZSkgewogICAgLyogTmV0d29yay1maXJzdCBmb3IgdGhlIHBhZ2UgaXRzZWxmOyBjYWNoZSBpcyBvbmx5IGFuIG9mZmxpbmUgZmFsbGJhY2suICovCiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBwdXRJbkNhY2hlKHJlcSwgcmVzKTsKICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goIi4uL2luZGV4Lmh0bWwiLCB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBJbWFnZXMgYW5kIG90aGVyIGFzc2V0czogY2FjaGUtZmlyc3QsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZC4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgcHV0SW5DYWNoZShyZXEsIHJlcyk7CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgeyByZXR1cm4gY2FjaGVkOyB9KTsKICAgICAgcmV0dXJuIGNhY2hlZCB8fCBuZXR3b3JrOwogICAgfSkKICApOwp9KTsK").then(function(reg){
         if (reg.update) reg.update().catch(function(){});
         reg.addEventListener("updatefound", function(){
           var sw = reg.installing;
