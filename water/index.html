@@ -172,6 +172,36 @@
     display: grid; place-items: center; padding: 0; touch-action: none;
     transition: transform .12s, background .12s;
   }
+  /* "できた" button: opposite the close button in the play bar, so
+     it never overlaps the picture or the ×. A child who declares
+     the picture finished before the automatic check agrees can tap
+     it to get the same celebration. Warm yellow sets it apart from
+     the blue close button. */
+  #doneBtn {
+    flex: none;
+    height: 64px; border-radius: 999px; border: none; padding: 0 30px;
+    background: #ffc93c; color: #6b4500;
+    font-size: 25px; font-weight: 800; letter-spacing: .08em; line-height: 1;
+    display: flex; align-items: center; gap: 10px; touch-action: none;
+    box-shadow: 0 4px 0 #e0a81e;
+    transition: transform .12s, background .12s, box-shadow .12s;
+  }
+  #doneBtn:active {
+    background: #f5b921; transform: translateY(3px) scale(.97);
+    box-shadow: 0 1px 0 #e0a81e;
+  }
+  @media (orientation: landscape) {
+    /* Side column: close at the top, できた at the bottom, kept
+       narrow (icon over vertical text) so the picture keeps the
+       full remaining width. */
+    .play-bar { justify-content: space-between; }
+    #doneBtn {
+      width: 64px; height: auto; min-height: 132px; padding: 14px 4px;
+      flex-direction: column; justify-content: center; gap: 8px;
+      font-size: 21px;
+    }
+    #doneBtn .done-label { writing-mode: vertical-rl; letter-spacing: .1em; }
+  }
   #stageWrap { flex: 1; display: grid; place-items: center; min-height: 0; min-width: 0; padding: 8px 0 0; }
   #stage {
     position: relative; border-radius: 22px; overflow: hidden;
@@ -424,6 +454,10 @@
 <section id="play" hidden aria-label="ぬりえ">
   <div class="play-bar">
     <button id="closeBtn" type="button" aria-label="ホームへ もどる（ながおし）">×</button>
+    <button id="doneBtn" type="button" aria-label="できた">
+      <svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2l2.9 6.5 7.1.7-5.3 4.7 1.5 7L12 17.5l-6.2 3.6 1.5-7L2 9.4l7.1-.7Z" fill="#ffffff" stroke="#e0a81e" stroke-width="1.4" stroke-linejoin="round"/></svg>
+      <span class="done-label">できた</span>
+    </button>
   </div>
   <div id="stageWrap">
     <div id="stage">
@@ -1356,6 +1390,19 @@
     scheduleHintAfterIdle();
   });
   document.getElementById('backBtn').addEventListener('click', goHome);
+
+  /* Manual finish: the child says "できた！" even when the
+     automatic check has not passed yet. Tapping the できた button
+     shows exactly the same celebration (sparkles, elapsed time,
+     もういちど / もどる) as an automatic completion. The automatic
+     check in checkComplete is unchanged. */
+  document.getElementById('doneBtn').addEventListener('click', function () {
+    if (!currentImg || celebrated || playEl.hidden) return;
+    celebrated = true;
+    painting = false;
+    lastPoint = null;
+    showCelebrate();
+  });
 
   window.addEventListener('resize', scheduleLayout);
   window.addEventListener('orientationchange', scheduleLayout);
