@@ -300,28 +300,93 @@
   @keyframes popIn{0%{filter:brightness(1.5)}100%{filter:brightness(1)}}
   #hintMarker.snap-target{animation:none; opacity:1; border-color:#b8860b;
     background:#ffdf5e}
-  .modal-animal{font-size:86px; line-height:1.15; animation:animalBounce .72s ease-in-out infinite alternate}
+  .modal-animal{font-size:clamp(44px,12dvh,86px); line-height:1.15; animation:animalBounce .72s ease-in-out infinite alternate}
   @keyframes animalBounce{
-    from{transform:translateY(8px) rotate(-4deg) scale(1,1)}
-    to{transform:translateY(-24px) rotate(4deg) scale(.96,1.05)}
+    from{transform:translateY(6px) rotate(-4deg) scale(1,1)}
+    to{transform:translateY(-14px) rotate(4deg) scale(.96,1.05)}
+  }
+  @keyframes animalBounceSmall{
+    from{transform:translateY(3px) rotate(-4deg) scale(1,1)}
+    to{transform:translateY(-7px) rotate(4deg) scale(.96,1.05)}
   }
 
   /* ---------- modal / toast / confetti ---------- */
   .overlay{
     position:fixed; inset:0; z-index:50; background:#e1f0f8;
     display:flex; align-items:center; justify-content:center; padding:18px;
+    padding-left:max(18px, env(safe-area-inset-left,0px));
+    padding-right:max(18px, env(safe-area-inset-right,0px));
     padding-bottom:calc(18px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
   }
+  /* The whole dialog always fits the viewport: head/foot keep their size
+     and the picture is the flexible part that shrinks (min-height:0), so
+     nothing is cut off on a short landscape screen. */
   .modal{
     background:var(--surface); color:var(--ink); border-radius:22px; border:2px solid var(--line);
-    max-width:560px; width:100%; max-height:92vh; max-height:92dvh; overflow:auto; padding:20px; text-align:center;
+    max-width:560px; width:100%; max-height:100%; overflow:auto; padding:20px; text-align:center;
+    display:flex; flex-direction:column; align-items:center;
   }
+  .modal-head,.modal-foot{flex:none; width:100%; display:flex; flex-direction:column; align-items:center}
+  /* Definite height so the picture reliably shrinks to whatever room is
+     left between できた！ and the buttons, on any screen height. */
+  .modal.is-complete{height:min(100%,780px)}
   .modal h2{font-size:26px; font-weight:900; margin:2px 0 10px}
-  .modal img{width:100%; max-height:52vh; max-height:52dvh; object-fit:contain; border-radius:14px; display:block}
-  .modal .result-stats{display:flex; justify-content:center; gap:26px; margin:16px 0 4px; font-variant-numeric:tabular-nums}
-  .modal .result-stats .v{font-family:"Zen Maru Gothic",sans-serif; font-weight:900; font-size:23px}
+  .modal.is-complete h2{font-size:clamp(34px,6dvh,46px); color:var(--blue-dark); margin:0 0 6px}
+  .modal img{
+    flex:1 1 auto; min-height:0; width:100%;
+    max-height:52vh; max-height:52dvh; object-fit:contain; border-radius:14px; display:block;
+  }
+  .modal .result-stats{display:flex; justify-content:center; gap:26px; margin:14px 0 2px; font-variant-numeric:tabular-nums}
+  .modal .result-stats .v{font-family:"Zen Maru Gothic",sans-serif; font-weight:900; font-size:23px; line-height:1.2}
   .modal .result-stats .k{font-size:12px; color:var(--muted)}
-  .modal .btns{display:flex; flex-wrap:wrap; gap:10px; justify-content:center; margin-top:18px}
+  .modal .btns{display:flex; gap:10px; justify-content:center; margin-top:16px; width:100%}
+  .modal .btns button{
+    flex:1 1 0; min-width:0; white-space:nowrap;
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    font-family:"Zen Maru Gothic",sans-serif; font-weight:900; font-size:17px;
+    padding:13px 12px; min-height:54px;
+  }
+  .modal .btns .btn-icon{width:24px; height:24px; flex:none}
+  .modal .btns .btn-ghost{background:var(--surface); color:var(--blue-dark)}
+  /* Short landscape screens (phone turned sideways): picture on the left,
+     できた！ / time / buttons stacked on the right, all inside the screen. */
+  @media (orientation:landscape) and (max-height:560px){
+    .overlay{
+      padding:10px;
+      padding-left:max(10px, env(safe-area-inset-left,0px));
+      padding-right:max(10px, env(safe-area-inset-right,0px));
+      padding-bottom:calc(10px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    }
+    .modal{
+      max-width:880px; height:100%; padding:14px 18px; overflow:hidden;
+      display:grid; column-gap:20px;
+      grid-template-columns:minmax(0,1.35fr) minmax(210px,.85fr);
+      grid-template-rows:auto 1fr;
+      grid-template-areas:"img head" "img foot";
+    }
+    .modal-head{grid-area:head; align-self:end}
+    .modal-foot{grid-area:foot; align-self:start}
+    .modal img{grid-area:img; height:100%; max-height:100%}
+    .modal-animal{font-size:42px; animation-name:animalBounceSmall}
+    .modal h2{font-size:24px; margin:0 0 4px}
+    .modal.is-complete h2{font-size:34px}
+    .modal .modal-text{margin-bottom:4px}
+    .modal .result-stats{margin:8px 0 0}
+    .modal .result-stats > div{display:flex; align-items:baseline; gap:8px}
+    .modal .result-stats .v{font-size:21px}
+    .modal .btns{flex-direction:column; gap:9px; margin-top:12px}
+    .modal .btns button{flex:none; width:100%; min-height:52px; padding:11px 12px}
+  }
+  @media (orientation:landscape) and (max-height:380px){
+    .modal{padding:10px 16px}
+    .modal-animal{font-size:26px}
+    .modal.is-complete h2{font-size:26px; margin-bottom:2px}
+    .modal .result-stats{margin-top:2px}
+    .modal .result-stats .v{font-size:19px}
+    .modal .btns{margin-top:8px; gap:7px}
+    .modal .btns button{min-height:44px; padding:8px 12px; font-size:16px}
+    .modal .btns .btn-icon{width:21px; height:21px}
+  }
   .btn-primary{
     border:none; border-radius:999px; background:var(--accent); color:var(--accent-ink);
     font-family:"Zen Maru Gothic",sans-serif; font-weight:900; font-size:16.5px; padding:13px 24px; min-height:48px;
@@ -498,18 +563,30 @@
 </div>
 
 <div class="overlay" id="modalOverlay" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <div class="modal-animal" id="modalAnimal" hidden aria-hidden="true"></div>
-    <h2 id="modalTitle"></h2>
-    <p class="modal-text" id="modalText" hidden></p>
-    <img id="modalImg" alt="" />
-    <div class="result-stats" id="modalStats" hidden>
-      <div><div class="v" id="statTime"></div><div class="k">かかったじかん</div></div>
+  <div class="modal" id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <div class="modal-animal" id="modalAnimal" hidden aria-hidden="true"></div>
+      <h2 id="modalTitle"></h2>
+      <p class="modal-text" id="modalText" hidden></p>
     </div>
-    <div class="btns">
-      <button type="button" class="btn-primary" id="modalPrimary" hidden></button>
-      <button type="button" class="btn-ghost" id="modalSecondary" hidden></button>
-      <button type="button" class="btn-ghost" id="modalClose">閉じる</button>
+    <img id="modalImg" alt="" />
+    <div class="modal-foot">
+      <div class="result-stats" id="modalStats" hidden>
+        <div><div class="v" id="statTime"></div><div class="k">かかったじかん</div></div>
+      </div>
+      <div class="btns">
+        <button type="button" class="btn-primary" id="modalPrimary" hidden>
+          <svg class="btn-icon" data-icon="restart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          <svg class="btn-icon" data-icon="home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="m3 10.5 9-7.5 9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+          <span class="btn-label"></span>
+        </button>
+        <button type="button" class="btn-ghost" id="modalSecondary" hidden>
+          <svg class="btn-icon" data-icon="restart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          <svg class="btn-icon" data-icon="home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="m3 10.5 9-7.5 9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+          <span class="btn-label"></span>
+        </button>
+        <button type="button" class="btn-ghost" id="modalClose" hidden><span class="btn-label"></span></button>
+      </div>
     </div>
   </div>
 </div>
@@ -2139,7 +2216,7 @@ function rotateGroup(groupId){
 document.addEventListener("keydown", function(ev){
   if (ev.key === "Escape"){
     if (!$("settingsOverlay").hidden) { closeSettings(); return; }
-    if (!$("modalOverlay").hidden) { closeModal(); return; }
+    if (!$("modalOverlay").hidden && !$("modalClose").hidden) { closeModal(); return; }
   }
   if (playView.hidden) return;
   if ((ev.key === "r" || ev.key === "R") && game && game.rotateOn && selectedGroupId !== null) rotateGroup(selectedGroupId);
@@ -2233,7 +2310,15 @@ function backToSetup(){
 
 /* ============================== modal / completion / confetti ============================== */
 var modalPrimaryAction = null, modalSecondaryAction = null, modalCloseAction = null;
+function setModalButton(btn, text, icon){
+  btn.hidden = !text;
+  btn.querySelector(".btn-label").textContent = text || "";
+  btn.querySelectorAll(".btn-icon").forEach(function(svg){
+    svg.hidden = svg.getAttribute("data-icon") !== icon;
+  });
+}
 function openModal(opts){
+  $("modalBox").classList.toggle("is-complete", !!opts.completion);
   var animal = $("modalAnimal");
   animal.hidden = !opts.animal;
   animal.textContent = opts.animal || "";
@@ -2249,16 +2334,16 @@ function openModal(opts){
     $("statTime").textContent = opts.stats.time;
   }
   var primary = $("modalPrimary"), secondary = $("modalSecondary");
-  primary.hidden = !opts.primaryText;
-  secondary.hidden = !opts.secondaryText;
-  if (opts.primaryText) primary.textContent = opts.primaryText;
-  if (opts.secondaryText) secondary.textContent = opts.secondaryText;
+  setModalButton(primary, opts.primaryText, opts.primaryIcon);
+  setModalButton(secondary, opts.secondaryText, opts.secondaryIcon);
   modalPrimaryAction = opts.onPrimary || null;
   modalSecondaryAction = opts.onSecondary || null;
   modalCloseAction = opts.onClose || null;
-  $("modalClose").textContent = opts.closeText || "閉じる";
+  /* No close button unless the caller asks for one (delete confirmation's
+     キャンセル). The completion dialog has only もういちど / おうちへ. */
+  setModalButton($("modalClose"), opts.closeText, null);
   $("modalOverlay").hidden = false;
-  $("modalClose").focus();
+  (primary.hidden ? $("modalClose") : primary).focus();
 }
 function closeModal(){ $("modalOverlay").hidden = true; }
 $("modalClose").addEventListener("click", function(){
@@ -2267,7 +2352,11 @@ $("modalClose").addEventListener("click", function(){
 });
 $("modalPrimary").addEventListener("click", function(){ closeModal(); if (modalPrimaryAction) modalPrimaryAction(); });
 $("modalSecondary").addEventListener("click", function(){ closeModal(); if (modalSecondaryAction) modalSecondaryAction(); });
-$("modalOverlay").addEventListener("click", function(ev){ if (ev.target === this) closeModal(); });
+/* Tapping outside only dismisses dialogs that have a close/cancel button;
+   the completion dialog stays until もういちど or おうちへ is tapped. */
+$("modalOverlay").addEventListener("click", function(ev){
+  if (ev.target === this && !$("modalClose").hidden) closeModal();
+});
 
 function onComplete(){
   game.finished = true;
@@ -2279,12 +2368,13 @@ function onComplete(){
   var elapsed = timerElapsed();
   setTimeout(function(){
     openModal({
+      completion: true,
       animal: entryEmoji(entry),
       title: "できた！",
       img: entry.src, alt: entry.alt || entry.name,
       stats: { time: fmtDurationJP(elapsed) },
-      primaryText: "もういちど",
-      secondaryText: "おうちへ",
+      primaryText: "もういちど", primaryIcon: "restart",
+      secondaryText: "おうちへ", secondaryIcon: "home",
       onPrimary: function(){ restartGame(); },
       onSecondary: function(){ backToSetup(); }
     });
