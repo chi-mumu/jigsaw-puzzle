@@ -271,6 +271,9 @@
     background:var(--blue-dark); pointer-events:none;
   }
   .long-press-btn svg{position:relative; z-index:1}
+  .img-card .remove .remove-x{position:relative; z-index:1}
+  .img-card .remove.long-press-btn::after{background:var(--blue-pale)}
+  .img-card .remove.long-press-btn.pressing .remove-x{color:var(--blue-dark); transition:color 0s .42s}
   .long-press-btn.pressing::after{animation:longPressFill .85s linear forwards}
   .long-press-btn.pressing{transform:scale(.95)}
   @keyframes longPressFill{from{height:0}to{height:100%}}
@@ -487,7 +490,7 @@
     </section>
 
     <p class="note sheet-storage" id="storageNote">未ログインの間、追加した画像はこの端末のブラウザにだけ保存されます。ログインするとクラウドにも保存され、ほかの端末と共有されます。途中のパズルはこの端末に保存されます。ブラウザのサイトデータを消すと、端末内の保存は消えます。</p>
-    <p class="note">設定ボタンと、パズル画面のバツボタンは、子供の誤操作を防ぐため長押しで動きます。ピースは正しい場所の近くに持っていくだけで吸い付きます。タイマーと手数は遊んでいる間は表示せず、完成したときにだけ、かかった時間を表示します。</p>
+    <p class="note">設定ボタン、追加した画像の削除ボタン、パズル画面のバツボタンは、子供の誤操作を防ぐため長押しで動きます。ピースは正しい場所の近くに持っていくだけで吸い付きます。タイマーと手数は遊んでいる間は表示せず、完成したときにだけ、かかった時間を表示します。</p>
 
     <div class="sheet-foot">
       <button type="button" class="btn-primary" id="settingsDone">完了</button>
@@ -744,10 +747,26 @@ function renderImageGrid(){
     card.appendChild(pick);
     if (entry.added){
       var rm = document.createElement("button");
-      rm.type = "button"; rm.className = "remove"; rm.textContent = "×";
-      rm.setAttribute("aria-label", entry.name + "を削除");
-      rm.addEventListener("click", function(ev){
-        ev.stopPropagation();
+      rm.type = "button"; rm.className = "remove long-press-btn";
+      var rmX = document.createElement("span");
+      rmX.className = "remove-x"; rmX.textContent = "×"; rmX.setAttribute("aria-hidden", "true");
+      rm.appendChild(rmX);
+      rm.setAttribute("aria-label", entry.name + "を削除（長押し）");
+      rm.title = "削除（長押し）";
+      /* Long-press only, like settings/back/cloud, so a child cannot
+         delete an added puzzle with a stray tap. Releasing early
+         cancels; a completed long-press asks for confirmation. */
+      bindLongPress(rm, function(){
+        openModal({
+          title: "この画像を削除しますか？",
+          text: "「" + entry.name + "」を削除します。",
+          img: entry.src, alt: entry.alt || entry.name,
+          primaryText: "削除する",
+          closeText: "キャンセル",
+          onPrimary: deleteEntry
+        });
+      });
+      function deleteEntry(){
         var wasCloud = !!entry.cloud, owner = entry.cloudOwner || "";
         var paths = owner ? [owner + "/" + entry.id + ".jpg",
                              owner + "/" + entry.id + ".json"] : [];
@@ -769,7 +788,7 @@ function renderImageGrid(){
         } else {
           toast("画像を削除しました");
         }
-      });
+      }
       card.appendChild(rm);
     }
     imageGrid.appendChild(card);
