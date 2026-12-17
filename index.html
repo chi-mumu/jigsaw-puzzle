@@ -2344,7 +2344,7 @@ function openModal(opts){
   modalSecondaryAction = opts.onSecondary || null;
   modalCloseAction = opts.onClose || null;
   /* No close button unless the caller asks for one (delete confirmation's
-     キャンセル). The completion dialog has only もういちど / おうちへ. */
+     キャンセル). The completion dialog has only もういちど / もどる. */
   setModalButton($("modalClose"), opts.closeText, null);
   $("modalOverlay").hidden = false;
   (primary.hidden ? $("modalClose") : primary).focus();
@@ -2357,7 +2357,7 @@ $("modalClose").addEventListener("click", function(){
 $("modalPrimary").addEventListener("click", function(){ closeModal(); if (modalPrimaryAction) modalPrimaryAction(); });
 $("modalSecondary").addEventListener("click", function(){ closeModal(); if (modalSecondaryAction) modalSecondaryAction(); });
 /* Tapping outside only dismisses dialogs that have a close/cancel button;
-   the completion dialog stays until もういちど or おうちへ is tapped. */
+   the completion dialog stays until もういちど or もどる is tapped. */
 $("modalOverlay").addEventListener("click", function(ev){
   if (ev.target === this && !$("modalClose").hidden) closeModal();
 });
@@ -2378,7 +2378,7 @@ function onComplete(){
       img: entry.src, alt: entry.alt || entry.name,
       stats: { time: fmtDurationJP(elapsed) },
       primaryText: "もういちど", primaryIcon: "restart",
-      secondaryText: "おうちへ", secondaryIcon: "home",
+      secondaryText: "もどる", secondaryIcon: "home",
       onPrimary: function(){ restartGame(); },
       onSecondary: function(){ backToSetup(); }
     });
