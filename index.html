@@ -468,7 +468,7 @@
       <div class="options">
         <button type="button" class="opt-row" id="optOneByOne" role="switch" aria-checked="true">
           <span class="txt"><span class="t">ピースを1つずつ出す</span>
-          <span class="s" style="display:block">次に置くピースだけを出します。ピースは盤面のマスと同じ大きさです。はめ終わると次のピースが出ます。分からないときは矢印アイコンの変更ボタンで違うピースに変えられます</span></span>
+          <span class="s" style="display:block">次に置くピースだけを出します。ピースは盤面のマスと同じ大きさです。はめ終わると次のピースが出ます。分からないときは矢印アイコンの変更ボタンで違うピースに変えられます。オフにすると、盤面が真ん中に来て、ピースが周りに散らばります</span></span>
           <span class="switch" aria-hidden="true"></span>
         </button>
         <button type="button" class="opt-row" id="optGhost" role="switch" aria-checked="true">
@@ -1076,6 +1076,7 @@ function serializeGame(){
   return {
     version:1, entryId:game.entry.id, count:game.countTarget, shape:game.style,
     cols:game.cols, rows:game.rows, layoutKind:game.layoutKind,
+    worldW:game.worldW, worldH:game.worldH,
     vEdge:game.vEdge, hEdge:game.hEdge,
     rotateOn:game.rotateOn, ghostOn:game.ghostOn, edgeOnly:game.edgeOnly,
     oneByOne:game.oneByOne, queue:game.queue.slice(), currentId:game.currentId,
@@ -1114,6 +1115,279 @@ function shuffle(arr){
   return arr;
 }
 
+/* "1つずつ出す" off: the board sits in the middle of the stage and the
+   loose pieces are scattered in the space around it (above, below, left
+   and right), at exactly one board cell in size. Pieces never overlap
+   the board and never leave the stage; when there are too many pieces
+   for the ring around the board they may overlap each other, spread as
+   evenly as possible. Connected groups (from a restored game) are moved
+   as one cluster so their relative positions are kept. */
+function scatterPiecesAround(pieces, o){
+  var byGroup = new Map();
+  pieces.forEach(function(p){
+    if (p.locked) return;
+    if (!byGroup.has(p.group)) byGroup.set(p.group, []);
+    byGroup.get(p.group).push(p);
+  });
+  var items = [];
+  byGroup.forEach(function(ps){
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    ps.forEach(function(p){
+      minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x + o.cellW); maxY = Math.max(maxY, p.y + o.cellH);
+    });
+    var item = {
+      pieces: ps, minX: minX, minY: minY,
+      w: maxX - minX, h: maxY - minY,
+      effW: maxX - minX, effH: maxY - minY,
+      extL: o.pad * 0.55, extR: o.pad * 0.55,
+      extT: o.pad * 0.55, extB: o.pad * 0.55
+    };
+    if (ps.length === 1){
+      /* exact tab protrusion of this piece, so its outline (not just its
+         cell) stays clear of the board and inside the stage */
+      var p = ps[0], amp = o.ampAbs;
+      var ext = {
+        top:    p.edges.top    === 1 ? amp : 0,
+        right:  p.edges.right  === 1 ? amp : 0,
+        bottom: p.edges.bottom === 1 ? amp : 0,
+        left:   p.edges.left   === 1 ? amp : 0
+      };
+      var turns = ((Math.round(p.angle / 90) % 4) + 4) % 4;
+      for (var t = 0; t < turns; t++){
+        ext = { top: ext.left, right: ext.top, bottom: ext.right, left: ext.bottom };
+      }
+      item.extL = ext.left; item.extR = ext.right;
+      item.extT = ext.top;  item.extB = ext.bottom;
+      if (turns % 2 === 1){ item.effW = o.cellH; item.effH = o.cellW; }
+    }
+    items.push(item);
+  });
+  if (!items.length) return;
+
+  var boardCX = o.boardX + o.boardW / 2, boardCY = o.boardY + o.boardH / 2;
+  /* how many pieces fit on a side without overlap, tabs included */
+  function capFor(name){
+    var amp = o.ampAbs;
+    if (name === "top" || name === "bottom"){
+      return Math.max(1, Math.floor((o.worldW - o.cellW - amp * 2 - 12) / o.cellW) + 1) *
+             Math.max(1, Math.floor((o.boardY - o.cellH - amp * 2 - 12) / o.cellH) + 1);
+    }
+    return Math.max(1, Math.floor((o.boardX - o.cellW - amp * 2 - 12) / o.cellW) + 1) *
+           Math.max(1, Math.floor((o.boardH - o.cellH) / o.cellH) + 1);
+  }
+  var zones = [
+    { name: "top",    weight: o.worldW,  cap: capFor("top"), quota: 0 },
+    { name: "bottom", weight: o.worldW,  cap: capFor("bottom"), quota: 0 },
+    { name: "left",   weight: o.boardH,  cap: capFor("left"), quota: 0 },
+    { name: "right",  weight: o.boardH,  cap: capFor("right"), quota: 0 }
+  ];
+  /* share the pieces between the four sides: at least one per side when
+     there are four or more, the rest in proportion to each side's length,
+     without packing a side past what fits there without overlap */
+  var remaining = items.length;
+  if (remaining >= 4){
+    zones.forEach(function(z){ z.quota = 1; });
+    remaining -= 4;
+  }
+  while (remaining > 0){
+    var eligible = zones.filter(function(z){ return z.quota < z.cap; });
+    /* too many pieces for the ring: overlap is allowed, shared between
+       the sides in proportion to how much room each side has */
+    var overflow = !eligible.length;
+    if (overflow) eligible = zones;
+    function metric(z){ return (overflow ? z.cap : z.weight) / (z.quota + 1); }
+    var bestZone = eligible[0];
+    eligible.forEach(function(z){
+      if (metric(z) > metric(bestZone)) bestZone = z;
+    });
+    bestZone.quota++;
+    remaining--;
+  }
+
+  /* Candidate spots on a loose grid over each side, one piece apart.
+     Picking from these (with a little jitter) keeps dense scatters from
+     stacking pieces on top of each other, while sparse scatters still
+     spread over the whole side. */
+  zones.forEach(function(z){
+    var amp = o.ampAbs, xLo, xHi, yLo, yHi;
+    if (z.name === "top" || z.name === "bottom"){
+      xLo = o.cellW / 2 + amp + 6;
+      xHi = o.worldW - o.cellW / 2 - amp - 6;
+      if (z.name === "top"){
+        yLo = o.cellH / 2 + amp + 6;
+        yHi = o.boardY - o.cellH / 2 - amp - 6;
+      } else {
+        yLo = o.boardY + o.boardH + o.cellH / 2 + amp + 6;
+        yHi = o.worldH - o.cellH / 2 - amp - 6;
+      }
+    } else {
+      yLo = o.boardY + o.cellH / 2;
+      yHi = o.boardY + o.boardH - o.cellH / 2;
+      if (z.name === "left"){
+        xLo = o.cellW / 2 + amp + 6;
+        xHi = o.boardX - o.cellW / 2 - amp - 6;
+      } else {
+        xLo = o.boardX + o.boardW + o.cellW / 2 + amp + 6;
+        xHi = o.worldW - o.cellW / 2 - amp - 6;
+      }
+    }
+    var nx = Math.max(1, Math.floor((xHi - xLo) / o.cellW) + 1);
+    var ny = Math.max(1, Math.floor((yHi - yLo) / o.cellH) + 1);
+    z.spacingX = nx > 1 ? (xHi - xLo) / (nx - 1) : o.cellW;
+    z.spacingY = ny > 1 ? (yHi - yLo) / (ny - 1) : o.cellH;
+    z.slots = [];
+    for (var ix = 0; ix < nx; ix++){
+      for (var iy = 0; iy < ny; iy++){
+        z.slots.push({
+          x: nx === 1 ? (xLo + xHi) / 2 : xLo + (xHi - xLo) * ix / (nx - 1),
+          y: ny === 1 ? (yLo + yHi) / 2 : yLo + (yHi - yLo) * iy / (ny - 1)
+        });
+      }
+    }
+    z.slotsTotal = z.slots.length;
+  });
+
+  function centerRange(item, zone, relaxed){
+    var capExt = relaxed ? o.pad * 0.3 : Infinity;
+    var eL = Math.min(item.extL, capExt), eR = Math.min(item.extR, capExt);
+    var eT = Math.min(item.extT, capExt), eB = Math.min(item.extB, capExt);
+    var m = relaxed ? 2 : 6;
+    var xMin = item.effW / 2 + eL + m;
+    var xMax = o.worldW - item.effW / 2 - eR - m;
+    var yMin = item.effH / 2 + eT + m;
+    var yMax = o.worldH - item.effH / 2 - eB - m;
+    if (zone === "top"){
+      yMax = o.boardY - item.effH / 2 - eB - m;
+    } else if (zone === "bottom"){
+      yMin = o.boardY + o.boardH + item.effH / 2 + eT + m;
+    } else {
+      if (zone === "left") xMax = o.boardX - item.effW / 2 - eR - m;
+      else xMin = o.boardX + o.boardW + item.effW / 2 + eL + m;
+      /* beside the board: keep the piece within the board's height */
+      if (item.effH <= o.boardH){
+        yMin = Math.max(yMin, o.boardY + (relaxed ? 0 : item.effH / 2));
+        yMax = Math.min(yMax, o.boardY + o.boardH - (relaxed ? 0 : item.effH / 2));
+      }
+    }
+    return { xMin: xMin, xMax: xMax, yMin: yMin, yMax: yMax,
+             ok: xMax >= xMin && yMax >= yMin };
+  }
+
+  var placed = []; /* centers of items already scattered */
+  var normX = o.cellW, normY = o.cellH;
+
+  function placeItem(item, zoneObj){
+    var zone = zoneObj.name;
+    var range = centerRange(item, zone, false);
+    var strictOk = range.ok;
+    if (!range.ok) range = centerRange(item, zone, true);
+    if (!range.ok){
+      /* a cluster too big for the ring: park it at the middle of its side,
+         still inside the stage, overlapping as little as possible */
+      var cx = zone === "left" ? o.boardX / 2 :
+               zone === "right" ? o.boardX + o.boardW + o.boardX / 2 : boardCX;
+      var cy = zone === "top" ? o.boardY / 2 :
+               zone === "bottom" ? o.boardY + o.boardH + o.boardY / 2 : boardCY;
+      cx = Math.max(item.effW / 2, Math.min(o.worldW - item.effW / 2, cx));
+      cy = Math.max(item.effH / 2, Math.min(o.worldH - item.effH / 2, cy));
+      range = { xMin: cx, xMax: cx, yMin: cy, yMax: cy, ok: true };
+    }
+    var slotCandidates = strictOk ? zoneObj.slots.filter(function(slot){
+      return slot.x >= range.xMin && slot.x <= range.xMax &&
+             slot.y >= range.yMin && slot.y <= range.yMax;
+    }) : [];
+    var candidates = slotCandidates.slice();
+    if (!candidates.length){
+      var nx = Math.max(1, Math.min(13, Math.round((range.xMax - range.xMin) / (o.cellW * 0.45)) + 1));
+      var ny = Math.max(1, Math.min(13, Math.round((range.yMax - range.yMin) / (o.cellH * 0.45)) + 1));
+      for (var ix = 0; ix < nx; ix++){
+        for (var iy = 0; iy < ny; iy++){
+          candidates.push({
+            x: nx === 1 ? (range.xMin + range.xMax) / 2 :
+               range.xMin + (range.xMax - range.xMin) * ix / (nx - 1),
+            y: ny === 1 ? (range.yMin + range.yMax) / 2 :
+               range.yMin + (range.yMax - range.yMin) * iy / (ny - 1)
+          });
+        }
+      }
+      for (var k = 0; k < 70; k++){
+        candidates.push({
+          x: range.xMin + Math.random() * (range.xMax - range.xMin),
+          y: range.yMin + Math.random() * (range.yMax - range.yMin)
+        });
+      }
+    }
+    var best = candidates[0], bestScore = -Infinity;
+    var sparseZone = zoneObj.quota * 2 <= zoneObj.slotsTotal;
+    candidates.forEach(function(cand){
+      var boardDist = Math.hypot((cand.x - boardCX) / normX, (cand.y - boardCY) / normY);
+      var score;
+      if (!placed.length){
+        score = -boardDist * 0.1 + Math.random() * (sparseZone ? 0.35 : 0.02);
+      } else {
+        var minDist = Infinity;
+        placed.forEach(function(pc){
+          var d = Math.hypot((cand.x - pc.x) / normX, (cand.y - pc.y) / normY);
+          if (d < minDist) minDist = d;
+        });
+        /* spread out from the other pieces; when there is room to spare,
+           scatter more freely instead of lining up near the board */
+        score = minDist - boardDist * (sparseZone ? 0.02 : 0.08) +
+                Math.random() * (sparseZone ? 0.4 : 0.03);
+      }
+      if (score > bestScore){ bestScore = score; best = cand; }
+    });
+    if (slotCandidates.length){
+      zoneObj.slots.splice(zoneObj.slots.indexOf(best), 1);
+      /* jitter off the grid a little, without landing on another piece */
+      var sparse = zoneObj.quota * 4 <= zoneObj.slotsTotal;
+      var jxMax = Math.min(o.cellW * 0.3,
+        Math.max(0, (zoneObj.spacingX - o.cellW) / 2) + (sparse ? o.cellW * 0.18 : 0));
+      var jyMax = Math.min(o.cellH * 0.3,
+        Math.max(0, (zoneObj.spacingY - o.cellH) / 2) + (sparse ? o.cellH * 0.18 : 0));
+      for (var attempt = 0; attempt < 8; attempt++){
+        var jx = Math.max(range.xMin, Math.min(range.xMax,
+          best.x + (Math.random() * 2 - 1) * jxMax));
+        var jy = Math.max(range.yMin, Math.min(range.yMax,
+          best.y + (Math.random() * 2 - 1) * jyMax));
+        var overlaps = placed.some(function(pc){
+          return Math.abs(jx - pc.x) < (item.effW + o.cellW) / 2 - 1 &&
+                 Math.abs(jy - pc.y) < (item.effH + o.cellH) / 2 - 1;
+        });
+        if (!overlaps){ best = { x: jx, y: jy }; break; }
+      }
+    }
+    var dx = best.x - (item.minX + item.w / 2);
+    var dy = best.y - (item.minY + item.h / 2);
+    item.pieces.forEach(function(p){ p.x += dx; p.y += dy; });
+    placed.push(best);
+  }
+
+  /* narrow sides first, so pieces that fit there (small tab protrusion,
+     small clusters) are picked for them before the roomy top/bottom */
+  ["left", "right", "top", "bottom"].forEach(function(zoneName){
+    var zone = zones.filter(function(z){ return z.name === zoneName; })[0];
+    for (var n = 0; n < zone.quota && items.length; n++){
+      var pick = 0, pickScore = Infinity;
+      items.forEach(function(item, idx){
+        var range = centerRange(item, zoneName, false);
+        var fitsSlot = range.ok && zone.slots.some(function(slot){
+          return slot.x >= range.xMin && slot.x <= range.xMax &&
+                 slot.y >= range.yMin && slot.y <= range.yMax;
+        });
+        var constrained = (zoneName === "left" || zoneName === "right")
+          ? (item.effW + item.extL + item.extR) / o.cellW
+          : (item.effH + item.extT + item.extB) / o.cellH;
+        var score = (range.ok ? 0 : 1000) + (fitsSlot ? 0 : 10) +
+                    constrained + Math.random() * 0.15;
+        if (score < pickScore){ pickScore = score; pick = idx; }
+      });
+      placeItem(items.splice(pick, 1)[0], zone);
+    }
+  });
+}
+
 function buildGame(entry, img, saved){
   var aspect = entry.aspect;
   var grid = computeGrid(saved ? saved.count : selectedCount, aspect);
@@ -1125,39 +1399,79 @@ function buildGame(entry, img, saved){
   var style = saved ? saved.shape : selectedShape;
   var rotateOn = saved ? !!saved.rotateOn : optRotate;
   var oneByOne = saved ? !!saved.oneByOne : optOneByOne;
-  var pad = PROFILES[style].amp * Math.min(cellW, cellH) + 4;
+  var ampAbs = PROFILES[style].amp * Math.min(cellW, cellH);
+  var pad = ampAbs + 4;
   /* A piece is always exactly one board cell in size, in the tray and
      while dragging, so it matches the board wherever it is. */
 
-  /* tray grid: same columns/rows as the board; pitch leaves room for tabs */
+  /* tray grid (one-by-one only): pitch leaves room for tabs */
   var pitchX = cellW + Math.max(cellW * 0.08, pad * 0.55);
   var pitchY = cellH + Math.max(cellH * 0.08, pad * 0.55);
-  var trayLabelH = oneByOne ? 0 : Math.max(44, pad + 12); /* keep old tray layout for saved games */
-  var trayW = oneByOne ? cellW + pad * 2 + 76 : pitchX * cols;
-  var trayH = oneByOne ? cellH + pad * 2 + 76 : pitchY * rows + trayLabelH;
-  var margin = Math.max(24, pad * 0.72), gap = 34;
-
-  /* choose tray below vs beside, whichever shows the board bigger */
+  var trayLabelH = 0;
   var contW = stageScroll.clientWidth || window.innerWidth;
   var contH = stageScroll.clientHeight || window.innerHeight * 0.8;
-  function layout(kind){
-    if (kind === "below"){
-      var W = Math.max(boardW, trayW + pad) + margin * 2;
-      var H = margin + boardH + gap + trayH + pad + margin * 0.7;
-      return { kind:kind, worldW:W, worldH:H,
-               boardX:(W - boardW) / 2, boardY:margin,
-               trayX:(W - trayW) / 2, trayY:margin + boardH + gap };
+  /* a restored "around" game keeps its stage size, so the saved piece
+     positions stay valid even if the screen has been rotated since */
+  var savedAround = !oneByOne && !!(saved && saved.layoutKind === "around" &&
+                    saved.worldW > 0 && saved.worldH > 0 && saved.pieces);
+  var trayW = 0, trayH = 0, L;
+  if (oneByOne){
+    trayW = cellW + pad * 2 + 76;
+    trayH = cellH + pad * 2 + 76;
+    var margin = Math.max(24, pad * 0.72), gap = 34;
+    /* choose tray below vs beside, whichever shows the board bigger */
+    function layout(kind){
+      if (kind === "below"){
+        var W = Math.max(boardW, trayW + pad) + margin * 2;
+        var H = margin + boardH + gap + trayH + pad + margin * 0.7;
+        return { kind:kind, worldW:W, worldH:H,
+                 boardX:(W - boardW) / 2, boardY:margin,
+                 trayX:(W - trayW) / 2, trayY:margin + boardH + gap };
+      }
+      var W2 = margin + boardW + gap + trayW + pad + margin * 0.7;
+      var H2 = Math.max(boardH, trayH + pad) + margin * 2;
+      return { kind:kind, worldW:W2, worldH:H2,
+               boardX:margin, boardY:(H2 - boardH) / 2,
+               trayX:margin + boardW + gap, trayY:(H2 - trayH - pad) / 2 };
     }
-    var W2 = margin + boardW + gap + trayW + pad + margin * 0.7;
-    var H2 = Math.max(boardH, trayH + pad) + margin * 2;
-    return { kind:kind, worldW:W2, worldH:H2,
-             boardX:margin, boardY:(H2 - boardH) / 2,
-             trayX:margin + boardW + gap, trayY:(H2 - trayH - pad) / 2 };
+    var below = layout("below"), beside = layout("beside");
+    function boardDisplay(l){ return boardW * Math.min(contW / l.worldW, contH / l.worldH); }
+    L = boardDisplay(beside) > boardDisplay(below) * 1.04 ? beside : below;
+    if (saved && saved.layoutKind) L = saved.layoutKind === "beside" ? beside : below;
+  } else {
+    /* board in the middle, with at least one piece-sized ring of space
+       on every side for the scattered pieces; the stage is stretched to
+       the screen's aspect so it fills the screen with no scrolling */
+    var worldW, worldH;
+    if (savedAround){
+      worldW = saved.worldW; worldH = saved.worldH;
+    } else {
+      /* ring at least one piece plus its tabs on every side */
+      worldW = boardW + (cellW + ampAbs * 2 + 14) * 2;
+      worldH = boardH + (cellH + ampAbs * 2 + 14) * 2;
+      var contAspect = contW / Math.max(1, contH);
+      if (worldW / worldH < contAspect) worldW = worldH * contAspect;
+      else worldH = worldW / contAspect;
+      /* many pieces: grow the stage (the board gets a little smaller)
+         until the ring can hold them all without overlapping */
+      var looseCount = cols * rows - (saved ? saved.lockedCount || 0 : 0);
+      function ringCapacity(){
+        var ringX = (worldW - boardW) / 2, ringY = (worldH - boardH) / 2;
+        var topCap = Math.max(1, Math.floor((worldW - cellW - ampAbs * 2 - 12) / cellW) + 1) *
+                     Math.max(1, Math.floor((ringY - cellH - ampAbs * 2 - 12) / cellH) + 1);
+        var sideCap = Math.max(1, Math.floor((ringX - cellW - ampAbs * 2 - 12) / cellW) + 1) *
+                      Math.max(1, Math.floor((boardH - cellH) / cellH) + 1);
+        return topCap * 2 + sideCap * 2;
+      }
+      var grown = 1;
+      while (ringCapacity() < looseCount && grown < 1.3){
+        worldW *= 1.04; worldH *= 1.04; grown *= 1.04;
+      }
+    }
+    L = { kind:"around", worldW:worldW, worldH:worldH,
+          boardX:(worldW - boardW) / 2, boardY:(worldH - boardH) / 2,
+          trayX:(worldW - boardW) / 2, trayY:(worldH - boardH) / 2 };
   }
-  var below = layout("below"), beside = layout("beside");
-  function boardDisplay(l){ return boardW * Math.min(contW / l.worldW, contH / l.worldH); }
-  var L = boardDisplay(beside) > boardDisplay(below) * 1.04 ? beside : below;
-  if (saved && saved.layoutKind) L = saved.layoutKind === "beside" ? beside : below;
 
   /* shared-edge signs: restored, or random for a new puzzle */
   var vEdge = [], hEdge = [], r, c;
@@ -1187,14 +1501,31 @@ function buildGame(entry, img, saved){
       var slot = slots[id];
       var slotCol = slot % cols, slotRow = Math.floor(slot / cols);
       var sp = saved && saved.pieces ? saved.pieces[id] : null;
+      var homeX = L.boardX + c * cellW, homeY = L.boardY + r * cellH;
+      var isLocked = sp ? !!sp.locked : false;
+      var startX, startY;
+      if (oneByOne){
+        startX = sp ? sp.x : L.trayX + slotCol * pitchX + (pitchX - cellW) / 2;
+        startY = sp ? sp.y : L.trayY + trayLabelH + slotRow * pitchY + (pitchY - cellH) / 2;
+      } else if (savedAround && sp){
+        startX = sp.x; startY = sp.y; /* restored scattered position */
+      } else if (isLocked){
+        startX = homeX; startY = homeY;
+      } else if (sp){
+        /* restored from the old tray layout: keep the relative position
+           inside its group; scatterPiecesAround moves the whole group */
+        startX = sp.x; startY = sp.y;
+      } else {
+        startX = 0; startY = 0; /* placed by scatterPiecesAround below */
+      }
       var piece = {
         id:id, row:r, col:c, edges:edges,
-        x: sp ? sp.x : L.trayX + slotCol * pitchX + (pitchX - cellW) / 2,
-        y: sp ? sp.y : L.trayY + trayLabelH + slotRow * pitchY + (pitchY - cellH) / 2,
-        homeX: L.boardX + c * cellW,
-        homeY: L.boardY + r * cellH,
+        x: startX,
+        y: startY,
+        homeX: homeX,
+        homeY: homeY,
         angle: sp ? sp.angle : (rotateOn ? [0, 90, 180, 270][Math.floor(Math.random() * 4)] : 0),
-        locked: sp ? !!sp.locked : false,
+        locked: isLocked,
         scale: 1,
         group: oneByOne ? id : (sp && typeof sp.group === "number" ? sp.group : id),
         el:null,
@@ -1243,6 +1574,14 @@ function buildGame(entry, img, saved){
   }
   selectedGroupId = null;
   zCounter = 10;
+  if (!oneByOne && !savedAround){
+    scatterPiecesAround(pieces, {
+      worldW:L.worldW, worldH:L.worldH,
+      boardX:L.boardX, boardY:L.boardY, boardW:boardW, boardH:boardH,
+      cellW:cellW, cellH:cellH, pad:pad,
+      ampAbs:ampAbs
+    });
+  }
 
   /* stage furniture */
   stage.style.width = L.worldW + "px";
@@ -1250,11 +1589,11 @@ function buildGame(entry, img, saved){
   boardBox.style.left = L.boardX + "px"; boardBox.style.top = L.boardY + "px";
   boardBox.style.width = boardW + "px";  boardBox.style.height = boardH + "px";
   if (oneByOne){
+    trayBox.hidden = false;
     trayBox.style.left = L.trayX + "px"; trayBox.style.top = L.trayY + "px";
     trayBox.style.width = trayW + "px";  trayBox.style.height = trayH + "px";
   } else {
-    trayBox.style.left = (L.trayX - pad * 0.55) + "px"; trayBox.style.top = (L.trayY - 14) + "px";
-    trayBox.style.width = (trayW + pad * 1.1) + "px";  trayBox.style.height = (trayH + pad + 16) + "px";
+    trayBox.hidden = true; /* no tray: pieces are scattered around the board */
   }
   trayBox.classList.toggle("one-by-one", oneByOne);
   ghostImg.src = entry.src;
