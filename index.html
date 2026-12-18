@@ -231,11 +231,15 @@
     overflow:hidden;
   }
   #ghost{position:absolute; inset:0; width:100%; height:100%; object-fit:fill; opacity:0; transition:opacity .25s; pointer-events:none; filter:grayscale(1) contrast(.42) brightness(1.58)}
+  /* Board guide: an SVG whose path follows the actual piece outlines
+     (tabs/blanks included), drawn over the faint grayscale ghost. */
   #gridLines{
-    position:absolute; inset:0; pointer-events:none; opacity:1;
-    background-image:
-      linear-gradient(to right, #2f7ca8 1px, transparent 1px),
-      linear-gradient(to bottom, #2f7ca8 1px, transparent 1px);
+    position:absolute; inset:0; width:100%; height:100%;
+    pointer-events:none; opacity:1; display:block;
+  }
+  #gridLines path{
+    fill:none; stroke:#2f7ca8; stroke-width:2.5;
+    stroke-linejoin:round; stroke-linecap:round;
   }
   #trayBox{
     position:absolute; background:var(--tray); border:2.5px dashed var(--tray-line); border-radius:18px;
@@ -478,7 +482,7 @@
         <div id="trayBox"></div>
         <div id="boardBox">
           <img id="ghost" alt="" draggable="false" />
-          <div id="gridLines"></div>
+          <svg id="gridLines" aria-hidden="true" focusable="false" preserveAspectRatio="none"><path d=""/></svg>
         </div>
         <div id="hintMarker" hidden></div>
         <div id="piecesLayer"></div>
@@ -810,6 +814,33 @@ function piecePath(cellW, cellH, pad, edges, style){
     edgePath(x1, y0,  0, 1,  1, 0, cellH, edges.right,  style, ampAbs) +
     edgePath(x1, y1, -1, 0,  0, 1, cellW, edges.bottom, style, ampAbs) +
     edgePath(x0, y1,  0,-1, -1, 0, cellH, edges.left,   style, ampAbs) + "Z";
+}
+
+/* Guide lines for the board: every internal boundary between cells,
+   drawn with the same edge profile (and the same random tab/blank signs)
+   as the pieces themselves, so the faint ghost shows where each piece's
+   tabs and blanks belong. The outer rim is the board's own border.
+   For the square style edgePath yields straight lines, as it should. */
+function boardGuidePath(cellW, cellH, cols, rows, vEdge, hEdge, style){
+  var ampAbs = PROFILES[style].amp * Math.min(cellW, cellH);
+  var d = "", r, c, x, y;
+  /* vertical boundaries: right edge of piece (r,c), top corner downwards */
+  for (r = 0; r < rows; r++){
+    for (c = 0; c < cols - 1; c++){
+      x = (c + 1) * cellW; y = r * cellH;
+      d += "M" + fmt(x) + " " + fmt(y) +
+           edgePath(x, y, 0, 1, 1, 0, cellH, vEdge[r][c], style, ampAbs);
+    }
+  }
+  /* horizontal boundaries: bottom edge of piece (r,c), right corner leftwards */
+  for (r = 0; r < rows - 1; r++){
+    for (c = 0; c < cols; c++){
+      x = (c + 1) * cellW; y = (r + 1) * cellH;
+      d += "M" + fmt(x) + " " + fmt(y) +
+           edgePath(x, y, -1, 0, 0, 1, cellW, hEdge[r][c], style, ampAbs);
+    }
+  }
+  return d;
 }
 
 /* ============================== setup UI ============================== */
@@ -1664,7 +1695,9 @@ function buildGame(entry, img){
   applyStageFurniture(L, boardW, boardH, oneByOne);
   ghostImg.src = entry.src;
   ghostImg.style.opacity = game.ghostOn ? GHOST_OPACITY : "0";
-  gridLines.style.backgroundSize = cellW + "px " + cellH + "px";
+  gridLines.setAttribute("viewBox", "0 0 " + boardW + " " + boardH);
+  gridLines.querySelector("path").setAttribute("d",
+    boardGuidePath(cellW, cellH, cols, rows, vEdge, hEdge, style));
   hintMarker.hidden = true;
 
   pieces.forEach(function(p){ positionPiece(p); });
