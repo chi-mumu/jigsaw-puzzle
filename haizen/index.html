@@ -338,13 +338,19 @@
     .dogs-strip img { width: min(46vw, calc(12.5dvh * 3.353)); }
 
     /* もどるボタン：メニューはタイトルと同じ行に重ねて高さを食べ物へ回す。
-       配膳はキャラクターと重ならないよう行のまま小さくする */
-    #screen-menu { position: relative; }
-    #screen-menu .back-row { position: absolute; top: 0; left: 0; z-index: 6; }
+       配膳も左上に重ね、キャラクターの1段目をボタンの横（同じ高さ）から
+       配置して、ボタンの行ぶんの余白をなくす。グリッド左にボタン幅ぶんの
+       余白を入れるので、1人目がボタンに隠れることはない */
+    #screen-menu, #screen-serve { position: relative; }
+    #screen-menu .back-row, #screen-serve .back-row {
+      position: absolute; top: 0; left: 0; z-index: 6;
+    }
     .home-btn {
       min-width: 46px; min-height: 42px;
       font-size: clamp(18px, 5dvh, 26px); padding: .18em .45em;
     }
+    #screen-serve .home-btn { width: clamp(46px, 7.5dvh, 58px); padding: .18em 0; }
+    .chars { padding-left: clamp(52px, 9dvh, 66px); }
 
     /* メニュー：画像の箱が段の高さいっぱいに広がる（flex-basis:0で
        画像本来の大きさに引っ張られて縮まないようにする） */
@@ -1035,22 +1041,23 @@ function renderFoodBar() {
   var itemBasis = "calc((100% - " + (cols - 1) + " * .4vmin) / " + cols + ")";
   /* 横画面で1〜2このときは、エリア全幅に広げず中身の大きさに合わせる */
   if (landscape() && count <= 2) {
-    itemBasis = "min(42dvh, 48vw)";
-    bar.style.width = "min(100%, calc(" + (count * 42) + "dvh + 4vmin))";
+    itemBasis = "min(46dvh, 48vw)";
+    bar.style.width = "min(100%, calc(" + (count * 46) + "dvh + 4vmin))";
     bar.style.alignSelf = "center";
   } else {
     bar.style.width = "";
     bar.style.alignSelf = "";
   }
   var imgH;
-  /* 横画面はエリアの高さを抑えてキャラクター側に高さを回す */
-  if (landscape()) imgH = count <= 2 ? "20dvh" : count <= 5 ? "18dvh" : "15.5dvh";
+  /* 横画面はもどるボタンの行をなくしたぶん、食べ物も少し大きくする
+     （残りの空いた高さはキャラクター側に回る） */
+  if (landscape()) imgH = count <= 2 ? "22dvh" : count <= 5 ? "20dvh" : "17.5dvh";
   else if (rows <= 1) imgH = "min(28dvh, 46vw)";
   else if (rows === 2) imgH = cols <= 2 ? "min(18dvh, 42vw)" : "min(15dvh, 30vw)";
   else imgH = "min(12.5dvh, 23vw)";
   bar.style.setProperty("--bar-img-h", imgH);
   var nameSize = uniformNameSize(landscape()
-    ? (cols <= 2 ? "5dvh" : cols <= 5 ? "4.4dvh" : "3.9dvh")
+    ? (cols <= 2 ? "5.4dvh" : cols <= 5 ? "4.8dvh" : "4.2dvh")
     : (cols <= 2 ? "6.5vmin" : cols === 3 ? "5.6vmin" : cols === 4 ? "5vmin" :
        cols <= 5 ? "4.6vmin" : "3.8vmin"), cols);
   menu.forEach(function (f) {
