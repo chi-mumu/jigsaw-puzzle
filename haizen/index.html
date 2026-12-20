@@ -330,12 +330,23 @@
     .lang-toggle button { padding: 5px 16px; min-height: 34px; font-size: clamp(13px, 3.6dvh, 19px); }
     .num-grid {
       container-type: size;
-      gap: 1.8dvh 2vmin; padding: .4dvh 3vmin;
+      gap: 1.8dvh 2vmin; padding: .4dvh 3vmin calc(12.5dvh + .4dvh);
     }
-    .num-btn { width: min(100%, calc(50cqh - .9dvh), 31dvh); }
-    .num-btn .n { font-size: clamp(24px, 7.5dvh, 58px); }
-    .num-btn .ko { font-size: clamp(12px, 3.6dvh, 26px); }
-    .dogs-strip img { width: min(46vw, calc(12.5dvh * 3.353)); }
+    .num-btn { width: min(88%, calc(43cqh - .9dvh), 27dvh); }
+    .num-btn .n { font-size: clamp(22px, 6.6dvh, 52px); }
+    .num-btn .ko { font-size: clamp(11px, 3.2dvh, 23px); }
+    /* 横画面のみ：下の犬を大きく薄くして、タイトル・丸ボタンの後ろの背景に敷く。
+       犬を通常フローから外すぶん、個数グリッドの下に同じ高さの余白を残して
+       丸ボタンの大きさ・位置は今のままにする。縦画面は下に犬のまま */
+    #screen-setup { position: relative; }
+    #screen-setup .topbar, #setup-title, #screen-setup .num-grid {
+      position: relative; z-index: 1;
+    }
+    .dogs-strip {
+      position: absolute; left: 50%; bottom: 0; z-index: 0;
+      transform: translateX(-50%); margin-bottom: 0; opacity: .22;
+    }
+    .dogs-strip img { width: min(104vw, calc(80dvh * 3.353)); }
 
     /* もどるボタン：メニューはタイトルと同じ行に重ねて高さを食べ物へ回す。
        配膳も左上に重ね、キャラクターの1段目をボタンの横（同じ高さ）から
