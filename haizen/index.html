@@ -311,11 +311,61 @@
   .done-btn:active { transform: scale(.94); box-shadow: 0 1px 0 #1b8fc7; }
   #confetti { position: fixed; inset: 0; z-index: 40; pointer-events: none; display: none; }
 
+  /* ---------- 横画面 ----------
+     Safariのアドレスバー表示時は高さがかなり短くなる（iPhone横で約320px）。
+     固定pxやdvhだけのサイズだと合計が高さを超えて重なるため、
+     上下のバー・タイトル・ラベルを高さ基準で小さくし、残りの領域
+     （個数ボタン／食べ物／キャラクター）が領域いっぱいに広がる形にする */
   @media (orientation: landscape) {
-    .big-title { font-size: clamp(34px, 12.5dvh, 84px); padding: .5dvh 0; }
-    #done-title { font-size: clamp(44px, 15dvh, 104px); }
-    .num-btn { width: min(100%, 30dvh); }
-    .dogs-strip img { width: min(50vw, calc(20dvh * 3.353)); }
+    #app {
+      padding-top: max(env(safe-area-inset-top, 0px), 4px);
+      padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px), 4px);
+    }
+    .big-title { font-size: clamp(26px, 10.5dvh, 68px); line-height: 1.15; padding: .2dvh 0; }
+    #done-title { font-size: clamp(30px, 12dvh, 84px); }
+
+    /* 設定：ボタンはグリッド領域の高さから逆算し、タイトル・犬と絶対に重ならない */
+    .sound-btn { width: 42px; height: 42px; font-size: 20px; }
+    .lang-toggle { padding: 3px; }
+    .lang-toggle button { padding: 5px 16px; min-height: 34px; font-size: clamp(13px, 3.6dvh, 19px); }
+    .num-grid {
+      container-type: size;
+      gap: 1.8dvh 2vmin; padding: .4dvh 3vmin;
+    }
+    .num-btn { width: min(100%, calc(50cqh - .9dvh), 31dvh); }
+    .num-btn .n { font-size: clamp(24px, 7.5dvh, 58px); }
+    .num-btn .ko { font-size: clamp(12px, 3.6dvh, 26px); }
+    .dogs-strip img { width: min(46vw, calc(12.5dvh * 3.353)); }
+
+    /* もどるボタン：メニューはタイトルと同じ行に重ねて高さを食べ物へ回す。
+       配膳はキャラクターと重ならないよう行のまま小さくする */
+    #screen-menu { position: relative; }
+    #screen-menu .back-row { position: absolute; top: 0; left: 0; z-index: 6; }
+    .home-btn {
+      min-width: 46px; min-height: 42px;
+      font-size: clamp(18px, 5dvh, 26px); padding: .18em .45em;
+    }
+
+    /* メニュー：画像の箱が段の高さいっぱいに広がる（flex-basis:0で
+       画像本来の大きさに引っ張られて縮まないようにする） */
+    .menu-foods { gap: .8dvh 1vmin; padding: 0 .5vmin; }
+    .menu-food img { flex: 1 1 0; height: 0; }
+    .menu-food .name { margin-top: .5dvh; padding: .16em .8em; border-width: 2px; }
+    .menu-hint { padding: .5dvh 0 0; }
+    .menu-hint span { font-size: clamp(19px, 5.6dvh, 40px); line-height: 1.2; }
+
+    /* 配膳：下の食べ物エリアは中身の高さだけにし、残りをキャラクターへ */
+    .food-bar { margin-top: .5dvh; padding: .7dvh 1vmin; border-radius: 22px; gap: .3vmin; }
+    .food-item { padding: .2dvh .15vmin; }
+    .food-item .name { padding: .12em .7em; }
+
+    /* 長押し拡大・いただきますも同じく画像が領域いっぱいに広がる形に */
+    .zoom-food img { flex: 1 1 0; height: 0; }
+    .done-btn {
+      min-height: 48px; padding: 1dvh 5vmin;
+      font-size: clamp(17px, min(6dvh, 6.4vw), 40px);
+    }
+    .done-btns { padding-top: 1dvh; }
   }
   @media (orientation: portrait) {
     .num-grid { gap: 3.2vmin; padding: 1vmin 2vmin; }
@@ -665,7 +715,8 @@ function startRound(n) {
   showMenu();
 }
 function menuCols() {
-  if (landscape()) return Math.min(count, 5);
+  /* 横画面は2段に収め、6〜8このときも列を減らして1つ1つを大きく */
+  if (landscape()) return count <= 5 ? count : Math.ceil(count / 2);
   return count <= 2 ? count : count <= 4 ? 2 : 3;
 }
 function renderMenu() {
@@ -676,7 +727,10 @@ function renderMenu() {
   /* タイトルの下の領域を段数で等分し、10こでも重ならず全部収める */
   box.style.gridTemplateColumns = "repeat(" + cols + ", minmax(0, 1fr))";
   box.style.gridTemplateRows = "repeat(" + rows + ", minmax(0, 1fr))";
-  var nameSize = uniformNameSize(cols <= 1 ? "9vmin" : cols === 2 ? "7vmin" : "5.6vmin", cols);
+  /* 横画面は名前を高さ基準で抑え、その分を画像の高さに回す */
+  var nameSize = uniformNameSize(landscape()
+    ? (cols <= 1 ? "7dvh" : cols === 2 ? "5.6dvh" : cols === 3 ? "5dvh" : "4.8dvh")
+    : (cols <= 1 ? "9vmin" : cols === 2 ? "7vmin" : "5.6vmin"), cols);
   menu.forEach(function (f, i) {
     var d = document.createElement("div");
     d.className = "menu-food";
@@ -979,15 +1033,26 @@ function renderFoodBar() {
   var cols = foodCols();
   var rows = Math.ceil(count / cols);
   var itemBasis = "calc((100% - " + (cols - 1) + " * .4vmin) / " + cols + ")";
+  /* 横画面で1〜2このときは、エリア全幅に広げず中身の大きさに合わせる */
+  if (landscape() && count <= 2) {
+    itemBasis = "min(42dvh, 48vw)";
+    bar.style.width = "min(100%, calc(" + (count * 42) + "dvh + 4vmin))";
+    bar.style.alignSelf = "center";
+  } else {
+    bar.style.width = "";
+    bar.style.alignSelf = "";
+  }
   var imgH;
-  if (landscape()) imgH = count <= 2 ? "24dvh" : count <= 5 ? "19dvh" : "15.5dvh";
+  /* 横画面はエリアの高さを抑えてキャラクター側に高さを回す */
+  if (landscape()) imgH = count <= 2 ? "20dvh" : count <= 5 ? "18dvh" : "15.5dvh";
   else if (rows <= 1) imgH = "min(28dvh, 46vw)";
   else if (rows === 2) imgH = cols <= 2 ? "min(18dvh, 42vw)" : "min(15dvh, 30vw)";
   else imgH = "min(12.5dvh, 23vw)";
   bar.style.setProperty("--bar-img-h", imgH);
-  var nameSize = uniformNameSize(
-    cols <= 2 ? "6.5vmin" : cols === 3 ? "5.6vmin" : cols === 4 ? "5vmin" :
-    cols <= 5 ? "4.6vmin" : "3.8vmin", cols);
+  var nameSize = uniformNameSize(landscape()
+    ? (cols <= 2 ? "5dvh" : cols <= 5 ? "4.4dvh" : "3.9dvh")
+    : (cols <= 2 ? "6.5vmin" : cols === 3 ? "5.6vmin" : cols === 4 ? "5vmin" :
+       cols <= 5 ? "4.6vmin" : "3.8vmin"), cols);
   menu.forEach(function (f) {
     var doneAll = placed.every(function (p) { return p[f.id]; });
     var d = document.createElement("button");
