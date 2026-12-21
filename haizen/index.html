@@ -158,24 +158,106 @@
 
   /* ---------- serve ---------- */
   #screen-serve { touch-action: none; }
+  /* 段と段の間・上下に余白を開ける（そのぶんキャラクターは少し小さくなる）。
+     下の食べ物を小さくして空いた高さもここへ回る */
   .chars {
     flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, 1fr);
     grid-template-rows: 1fr 1fr; container-type: size;
+    row-gap: 2.2dvh; padding-top: .8dvh; padding-bottom: .8dvh;
   }
   .char { display: flex; align-items: flex-end; justify-content: center; min-height: 0; min-width: 0; }
   .char-inner {
     position: relative; aspect-ratio: 400 / 560;
-    width: min(100%, calc(50cqh * 0.714));
+    width: min(96%, calc((50cqh - 1.1dvh) * 0.714));
     transition: transform .12s;
   }
-  .char.hot .char-inner, .char.pressing .char-inner { transform: scale(1.05); }
+  .char.hot .char-inner, .char.pressing .char-inner, .char.hint .char-inner { transform: scale(1.05); z-index: 5; }
   .char .char-img {
-    position: absolute; inset: 0; width: 100%; height: 100%;
+    position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%;
     filter: drop-shadow(0 6px 6px rgba(120,150,190,.25));
   }
-  .char.hot .char-img, .char.pressing .char-img { filter: drop-shadow(0 0 14px rgba(255,205,60,.95)); }
+  .char.pressing .char-img { filter: drop-shadow(0 0 14px rgba(255,205,60,.95)); }
+  /* ドラッグ中に置く先になっている子は、濃い青の太い枠と光る縁取りで
+     はっきり示す（薄い色の変化だけだと子供には分かりにくいため）。
+     枠は段の間の余白に少しはみ出す大きさで、顔やトレーは隠さない */
+  .char.hot .char-inner, .char.hint .char-inner {
+    background: rgba(0,54,214,.12);
+    border-radius: clamp(16px, 3vmin, 28px);
+  }
+  .char.hot .char-inner::after {
+    content: ""; position: absolute; inset: -2% -16%; z-index: 4;
+    border: clamp(4px, .9vmin, 8px) solid #0036d6;
+    border-radius: clamp(18px, 3.4vmin, 32px);
+    box-shadow:
+      0 0 0 3px #ffffff,
+      0 0 22px 6px rgba(0,54,214,.75),
+      inset 0 0 18px rgba(0,54,214,.35);
+    pointer-events: none;
+    animation: hot-pulse .45s ease-in-out infinite alternate;
+  }
+  .char.hot .char-img, .char.hint .char-img {
+    filter: drop-shadow(0 0 5px #0036d6) drop-shadow(0 0 14px rgba(0,54,214,.95));
+  }
+  @keyframes hot-pulse {
+    from { transform: scale(1); }
+    to { transform: scale(1.025); }
+  }
+  /* 無操作ヒント：置く先の子を、ドラッグ中の選択枠と同じ濃い青の太い枠で
+     点滅させる。下段の食べ物の跳ねる動きと周期をそろえ、同じ色で
+     「この食べ物をこの子に置く」組だと分かるようにする */
+  .char.hint .char-inner::after {
+    content: ""; position: absolute; inset: -2% -16%; z-index: 4;
+    border: clamp(4px, .9vmin, 8px) solid #0036d6;
+    border-radius: clamp(18px, 3.4vmin, 32px);
+    pointer-events: none;
+    animation: hint-blink .6s ease-in-out infinite alternate;
+  }
+  @keyframes hint-blink {
+    from {
+      opacity: .3; transform: scale(.985);
+      box-shadow:
+        0 0 0 3px #ffffff,
+        0 0 8px 2px rgba(0,54,214,.4),
+        inset 0 0 10px rgba(0,54,214,.2);
+    }
+    to {
+      opacity: 1; transform: scale(1.025);
+      box-shadow:
+        0 0 0 3px #ffffff,
+        0 0 26px 8px rgba(0,54,214,.85),
+        inset 0 0 18px rgba(0,54,214,.35);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .char.hot .char-inner::after, .char.hint .char-inner::after { animation: none; }
+    .char.hint .char-inner::after {
+      opacity: 1;
+      box-shadow:
+        0 0 0 3px #ffffff,
+        0 0 22px 6px rgba(0,54,214,.75),
+        inset 0 0 18px rgba(0,54,214,.35);
+    }
+  }
+  /* トレーは画像に描かれたものより大きく描き直す（何が乗っているか
+     はっきり分かるように）。上端は口が隠れない62%まで上げ（トレーの
+     奥の縁は約64%）、高さは39%（下端101%でも段の間隔の中に収まり、
+     下の段のトレーとは重ならない）。横幅は最大でキャラクターの130%
+     だが、配膳画面では JS の fitTrayWidth が --tray-w に
+     「隣のキャラクターとの中心間隔に収まる最大幅」を入れるので、
+     隣のトレーと重なることはない（ドラッグ中の1.05倍拡大でも
+     重ならないよう、そのぶんも見込んでいる）。長押し拡大では
+     隣がいないので130%のまま。重なり順はキャラクター(0)＜
+     トレー(1)＜食べ物(3)＜選択枠(4)。上端・高さは JS の TRAYS と
+     そろえること */
+  .tray-art {
+    position: absolute; left: 50%; top: 62%; height: 39%; z-index: 1;
+    width: var(--tray-w, 130%); transform: translateX(-50%);
+    pointer-events: none;
+    filter: drop-shadow(0 3px 2px rgba(90,140,190,.35));
+  }
+  .tray-art svg { display: block; width: 100%; height: 100%; }
   .tray-foods {
-    position: absolute; display: grid; pointer-events: none;
+    position: absolute; display: grid; pointer-events: none; z-index: 3;
   }
   .tray-foods .slot { display: flex; align-items: flex-end; justify-content: center; min-width: 0; min-height: 0; }
   .tray-foods .slot img {
@@ -205,10 +287,11 @@
   .zoom-char {
     position: relative; aspect-ratio: 400 / 560; flex: none;
     height: min(32dvh, 70vw);
+    --tray-w: 130%; /* 拡大表示は1人だけなので最大幅のまま */
   }
-  .zoom-panel.empty .zoom-char { height: min(80dvh, 126vw); }
+  .zoom-panel.empty .zoom-char { height: min(80dvh, 96vw); } /* 大きくしたトレー（横130%）がパネルからはみ出さない高さ */
   .zoom-char .char-img {
-    position: absolute; inset: 0; width: 100%; height: 100%;
+    position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%;
     filter: drop-shadow(0 8px 8px rgba(120,150,190,.25));
   }
   .zoom-foods {
@@ -248,13 +331,13 @@
     position: relative; touch-action: none; min-width: 0;
   }
   .food-item img {
-    display: block; margin: 0 auto; width: 100%;
-    height: var(--bar-img-h, 13dvh); object-fit: contain;
+    display: block; margin: 0 auto; width: 76%;
+    height: var(--bar-img-h, 10dvh); object-fit: contain;
     pointer-events: none; filter: drop-shadow(0 5px 5px rgba(120,150,190,.3));
   }
   .food-item .name {
     display: inline-block; max-width: 100%; overflow: hidden;
-    padding: .18em .8em; border-radius: 999px;
+    padding: .14em .65em; border-radius: 999px;
     background: #29b6f6; border: 2px solid #fff;
     box-shadow: 0 3px 7px rgba(110,140,180,.28);
     font-weight: 800; color: #fff; white-space: nowrap;
@@ -270,9 +353,38 @@
     font-size: clamp(16px, 4vmin, 28px); font-weight: 800;
     box-shadow: 0 2px 6px rgba(0,0,0,.2);
   }
+  /* 無操作ヒント：下段の食べ物の絵をぴょんぴょん跳ねさせ、置く先の子と
+     同じ濃い青の枠と光る縁取りで目立たせる。跳ねるのは絵だけで、
+     項目（押せる範囲）は動かないので、ヒント中も通常どおり
+     タップ・ドラッグできる */
+  .food-item.hint {
+    z-index: 7;
+    background: #fff3cf;
+    outline: clamp(4px, .9vmin, 7px) solid #0036d6;
+    animation: hint-glow .6s ease-in-out infinite alternate;
+  }
+  .food-item.hint img {
+    filter: drop-shadow(0 0 6px rgba(0,54,214,.9)) drop-shadow(0 6px 6px rgba(120,150,190,.3));
+    animation: hint-bounce .6s ease-in-out infinite alternate;
+  }
+  @keyframes hint-glow {
+    from { box-shadow: 0 0 0 3px #ffffff, 0 0 10px 3px rgba(0,54,214,.4); }
+    to { box-shadow: 0 0 0 3px #ffffff, 0 0 26px 8px rgba(0,54,214,.75); }
+  }
+  @keyframes hint-bounce {
+    from { transform: translateY(0) scale(1.03); }
+    to { transform: translateY(-16px) scale(1.1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .food-item.hint, .food-item.hint img { animation: none; }
+    .food-item.hint {
+      box-shadow: 0 0 0 3px #ffffff, 0 0 24px 7px rgba(0,54,214,.65);
+    }
+  }
+  /* ドラッグ中の食べ物はトレーよりはっきり小さくし、置く先（顔とトレー）が見えるように */
   #ghost {
     position: fixed; z-index: 60; pointer-events: none; display: none;
-    width: clamp(100px, 26vmin, 220px); aspect-ratio: 1; object-fit: contain;
+    width: clamp(62px, 15.5vmin, 135px); aspect-ratio: 1; object-fit: contain;
     transform: translate(-50%, -78%);
     filter: drop-shadow(0 10px 10px rgba(0,0,0,.3));
   }
@@ -379,7 +491,7 @@
     /* 配膳：下の食べ物エリアは中身の高さだけにし、残りをキャラクターへ */
     .food-bar { margin-top: .5dvh; padding: .7dvh 1vmin; border-radius: 22px; gap: .3vmin; }
     .food-item { padding: .2dvh .15vmin; }
-    .food-item .name { padding: .12em .7em; }
+    .food-item .name { padding: .1em .6em; }
 
     /* 長押し拡大・いただきますも同じく画像が領域いっぱいに広がる形に */
     .zoom-food img { flex: 1 1 0; height: 0; }
@@ -395,13 +507,14 @@
     .dogs-strip img { width: min(98vw, calc(15dvh * 3.353)); }
     .done-btns { gap: 2.5vmin; }
     .done-btn { padding: 1.6vmin 3.5vmin; }
-    /* 縦画面は4人×3段（最後の段は2人を中央に）で高さいっぱいに大きく */
+    /* 縦画面は4人×3段（最後の段は2人を中央に）。段の間に余白を開けるぶん
+       1段の高さを引く（3段＋間隔2つでちょうど100%になる） */
     .chars {
       display: flex; flex-wrap: wrap; justify-content: center;
-      align-content: stretch;
+      align-content: stretch; row-gap: 1.8dvh;
     }
-    .char { flex: 0 0 25%; height: 33.3333%; align-items: center; }
-    .char-inner { width: min(100%, calc(33.333cqh * 0.714)); }
+    .char { flex: 0 0 25%; height: calc(33.3333% - 1.2dvh); align-items: center; }
+    .char-inner { width: min(96%, calc((33.333cqh - 1.2dvh) * 0.714)); }
     .pray-row { align-items: center; }
   }
 </style>
@@ -533,8 +646,12 @@ var IMAGES = {"char_chase": "data:image/webp;base64,UklGRhplAABXRUJQVlA4WAoAAAAQ
 /* 上段5人・下段5人（確認画像の並び） */
 var CHAR_ORDER = ["ryder", "marshall", "chase", "zuma", "turbot",
                   "skye", "rubble", "everest", "rocky", "francois"];
-/* 各キャラクターのトレーの位置 [左%, 上%, 幅%, 高さ%] */
-var TRAYS = {"ryder": [3.9, 75.7, 92.0, 18.0], "marshall": [4.1, 75.7, 92.0, 19.6], "chase": [4.1, 75.7, 92.0, 19.9], "zuma": [4.0, 75.8, 92.0, 19.7], "turbot": [4.0, 75.8, 92.0, 19.9], "skye": [4.0, 75.8, 92.0, 20.0], "rubble": [3.9, 75.7, 92.0, 19.7], "everest": [4.0, 75.7, 92.0, 19.8], "rocky": [4.1, 75.7, 92.0, 19.9], "francois": [4.0, 75.6, 92.0, 20.2]};
+/* 大きく描き直したトレーの位置 [左%, 上%, 幅%, 高さ%]（全員同じ）。
+   上端は口が隠れない62%まで、高さ39%。横幅130%は最大値で、
+   配膳画面では fitTrayWidth が隣のトレーと重ならない幅まで
+   --tray-w で抑える（長押し拡大では130%のまま）。
+   CSS の .tray-art とそろえること */
+var TRAYS = {"ryder": [-15, 62, 130, 39], "marshall": [-15, 62, 130, 39], "chase": [-15, 62, 130, 39], "zuma": [-15, 62, 130, 39], "turbot": [-15, 62, 130, 39], "skye": [-15, 62, 130, 39], "rubble": [-15, 62, 130, 39], "everest": [-15, 62, 130, 39], "rocky": [-15, 62, 130, 39], "francois": [-15, 62, 130, 39]};
 var CHAR_COUNT = 10;
 
 function load(key, fallback) {
@@ -561,12 +678,12 @@ function foodName(f) { return lang === "ja" ? f.ja : f.en; }
 function landscape() { return window.innerWidth > window.innerHeight; }
 /* 長い名前（ぱいなっぷる等）でも、ラベルの余白込みで列の幅に収まる文字サイズ。
    表示中の食べ物の中で一番小さくなるサイズに、全部のラベルをそろえる */
-function uniformNameSize(base, cols) {
+function uniformNameSize(base, cols, capWidth) {
   var minCap = Infinity;
   menu.forEach(function (f) {
     var name = foodName(f);
     var w = (lang === "ja" ? name.length : name.length * 0.58) + 2;
-    var cap = 88 / cols / w;
+    var cap = (capWidth || 88) / cols / w;
     if (cap < minCap) minCap = cap;
   });
   return "min(" + base + "," + minCap.toFixed(2) + "vw)";
@@ -586,19 +703,35 @@ function renderTitle(el, kind) {
 }
 
 /* ---------- speech ---------- */
+/* 高く可愛い声にするため、ピッチを上げて少しゆっくり読み、
+   端末にある女性の声を優先して選ぶ（なければ言語に合う声） */
+var FEMALE_VOICES = {
+  ja: ["Kyoko", "O-Ren", "Haruka", "Ayumi", "Sayaka", "Nanami", "Aoi", "Mayu", "Shiori", "Google 日本語"],
+  en: ["Samantha", "Karen", "Moira", "Tessa", "Fiona", "Victoria", "Zira", "Aria", "Jenny", "Emma", "Joanna", "Salli", "Google US English"]
+};
+function pickVoice() {
+  var prefix = lang === "ja" ? "ja" : "en";
+  var matching = speechSynthesis.getVoices().filter(function (v) {
+    return v.lang && v.lang.toLowerCase().indexOf(prefix) === 0;
+  });
+  if (!matching.length) return null;
+  var preferred = FEMALE_VOICES[lang] || [];
+  for (var i = 0; i < preferred.length; i++) {
+    for (var j = 0; j < matching.length; j++) {
+      if (matching[j].name.indexOf(preferred[i]) !== -1) return matching[j];
+    }
+  }
+  return matching[0];
+}
 function speak(text) {
   if (!soundOn || !audioUnlocked || !("speechSynthesis" in window)) return;
   try {
     speechSynthesis.cancel();
     var u = new SpeechSynthesisUtterance(text);
     u.lang = lang === "ja" ? "ja-JP" : "en-US";
-    u.rate = 0.95; u.pitch = 1.1;
-    var voices = speechSynthesis.getVoices();
-    for (var i = 0; i < voices.length; i++) {
-      if (voices[i].lang && voices[i].lang.toLowerCase().indexOf(lang === "ja" ? "ja" : "en") === 0) {
-        u.voice = voices[i]; break;
-      }
-    }
+    u.rate = 0.93; u.pitch = 1.5;
+    var voice = pickVoice();
+    if (voice) u.voice = voice;
     speechSynthesis.speak(u);
   } catch (e) {}
 }
@@ -657,6 +790,7 @@ function show(name) {
   cancelLongPress();
   screen = name;
   screenShownAt = Date.now();
+  if (name !== "serve") disarmHint();   /* ヒントは配膳画面だけ（定義は配膳の節） */
   ["setup", "menu", "serve", "done"].forEach(function (s) {
     $("screen-" + s).classList.toggle("active", s === name);
   });
@@ -811,6 +945,25 @@ function trayCols() {
   if (count <= 8) return 4;
   return 5;
 }
+/* 大きく描き直したトレー（水色の給食トレー）。画像のトレーの上に
+   重ねて、顔にかからない範囲で大きく見せる。配膳画面と長押し拡大で使う */
+function trayArt() {
+  var d = document.createElement("div");
+  d.className = "tray-art";
+  d.setAttribute("aria-hidden", "true");
+  /* 上面（白い仕切り面）と手前の面（濃い水色）で、奥行きのある
+     給食トレーに見せる。食べ物は上面いっぱいに並ぶ */
+  d.innerHTML =
+    '<svg viewBox="0 0 408 162" preserveAspectRatio="none" aria-hidden="true">' +
+    '<path d="M10 112 H398 L402 140 Q403 154 388 156 H20 Q5 154 6 140 Z" fill="#2fa5de" stroke="#278fc4" stroke-width="4"/>' +
+    '<path d="M14 124 H394" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity=".35"/>' +
+    '<path d="M52 8 H356 Q370 8 374 20 L398 116 Q400 128 388 130 H20 Q8 128 10 116 L34 20 Q38 8 52 8 Z" fill="#74cdf6" stroke="#2f9fd9" stroke-width="5"/>' +
+    '<path d="M66 24 H342 Q353 24 356 34 L372 104 Q373 116 361 117 H47 Q35 116 36 104 L52 34 Q55 24 66 24 Z" fill="#f8fdff" stroke="#a9def7" stroke-width="4"/>' +
+    '<path d="M202 25 L198 116 M44 71 H200" fill="none" stroke="#b7e3f7" stroke-width="7"/>' +
+    '<path d="M56 13 H352" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity=".6"/>' +
+    "</svg>";
+  return d;
+}
 /* キャラクターのトレーの上に、配膳済みの食べ物を並べる重ね表示。
    配膳画面と長押し拡大の両方で使う */
 function trayOverlay(i) {
@@ -819,14 +972,15 @@ function trayOverlay(i) {
   var rows = Math.ceil(count / cols);
   var overlay = document.createElement("div");
   overlay.className = "tray-foods";
-  /* 食べ物はトレーの範囲（上端〜下端）の内側にだけ収める。
-     個数が少ないとき（1〜2こ）に大きくしすぎるとトレー上端より上へ
-     はみ出してキャラクターの顔にかかってしまうため、並べる高さは
-     個数によらずトレーの高さ以内に上限を付ける（多いときも同じ） */
-  var trayTop = t[1] + 0.9;                    /* % of char height: トレー上端の少し内側 */
-  var trayBottom = t[1] + t[3] * 0.95;         /* トレー下端の少し内側 */
-  overlay.style.left = (t[0] + t[2] * 0.015) + "%";
-  overlay.style.width = (t[2] * 0.97) + "%";
+  /* 食べ物はトレーいっぱいに並べる（横はトレー幅の98%）。
+     上端は口より下（約63.2%）で、個数が少ないとき（1〜2こ）でも
+     顔の目・鼻・口にかかることはない。横位置・幅はトレー本体と
+     同じ --tray-w から出すので、トレーが抑えられた幅でも
+     食べ物はトレーの中に収まり、隣のトレーへはみ出さない */
+  var trayTop = t[1] + t[3] * 0.03;            /* % of char height: トレー上端の少し内側 */
+  var trayBottom = t[1] + t[3] * 0.97;         /* トレー下端の少し内側 */
+  overlay.style.left = "calc(50% - var(--tray-w, 130%) * 0.49)";
+  overlay.style.width = "calc(var(--tray-w, 130%) * 0.98)";
   overlay.style.top = trayTop.toFixed(2) + "%";
   overlay.style.height = (trayBottom - trayTop).toFixed(2) + "%";
   overlay.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
@@ -855,7 +1009,7 @@ function charCard(i) {
   img.className = "char-img";
   img.src = IMAGES["char_" + name]; img.alt = ""; img.draggable = false;
   inner.appendChild(img);
-
+  inner.appendChild(trayArt());
   inner.appendChild(trayOverlay(i));
   d.appendChild(inner);
   d.addEventListener("pointerdown", function (e) { startLongPress(e, i, d); });
@@ -869,6 +1023,7 @@ function charCard(i) {
 function placeFood(idx, food, x, y) {
   var card = $("serve-chars").children[idx];
   if (!card) return;
+  armHint();   /* 置けても置けなくても操作なので、ヒントは消して5秒数え直す */
   if (placed[idx][food.id]) {
     card.animate(
       [{ transform: "translateX(0)" }, { transform: "translateX(-6px)" },
@@ -947,6 +1102,7 @@ window.addEventListener("pointercancel", onPointerRelease);
 $("screen-serve").addEventListener("contextmenu", function (e) { e.preventDefault(); });
 
 function openTrayZoom(idx, pointerId) {
+  disarmHint();   /* 拡大表示の下でヒントを出さない。閉じたら数え直す */
   suppressCharClickUntil = Date.now() + 1000;
   zoomState = {
     idx: idx, pointerId: pointerId,
@@ -967,6 +1123,7 @@ function closeTrayZoom() {
   /* 閉じたタップ／開いた指を離したクリックが下のキャラクターに
      当たって配膳しないよう、しばらく抑える */
   suppressCharClickUntil = Date.now() + 600;
+  armHint();   /* 拡大を閉じてから5秒無操作でヒント */
 }
 /* 拡大表示中のタップですぐ閉じる（開いた指そのものでは閉じない） */
 $("tray-zoom").addEventListener("pointerdown", function (e) {
@@ -992,6 +1149,7 @@ function renderTrayZoom() {
   img.className = "char-img";
   img.src = IMAGES["char_" + CHAR_ORDER[idx]]; img.alt = ""; img.draggable = false;
   charBox.appendChild(img);
+  charBox.appendChild(trayArt());
   charBox.appendChild(trayOverlay(idx));
   panel.appendChild(charBox);
   if (!foods.length) return;
@@ -1035,11 +1193,31 @@ function renderTrayZoom() {
   panel.appendChild(grid);
 }
 
+/* トレーの横幅を、隣のトレーと重ならない範囲でできるだけ大きくする。
+   最大はキャラクター幅の130%だが、隣との中心間隔（横画面5人・
+   縦画面4人の間隔）から6pxのすき間を引いた幅までに抑える。
+   ドラッグ中・長押し中はキャラクターが1.05倍に拡大するので、
+   そのときも重ならないよう1.05で割る。縦はトレー下端（101%）が
+   段の間隔の中に収まり、下の段のトレー上端（62%）とは大きく
+   離れているので、段の上下で重なることはない */
+function fitTrayWidth() {
+  var box = $("serve-chars");
+  if (box.children.length < 2) return;
+  var a = box.children[0].getBoundingClientRect();
+  var b = box.children[1].getBoundingClientRect();
+  var pitch = Math.abs((b.left + b.width / 2) - (a.left + a.width / 2));
+  var charW = box.children[0].firstChild.getBoundingClientRect().width;
+  if (!pitch || !charW) return;
+  var trayW = Math.min(charW * 1.3, (pitch - 6) / 1.05);
+  box.style.setProperty("--tray-w", trayW.toFixed(1) + "px");
+}
 function renderServe() {
   var box = $("serve-chars");
   box.innerHTML = "";
   for (var i = 0; i < CHAR_COUNT; i++) box.appendChild(charCard(i));
-  renderFoodBar();
+  renderFoodBar();   /* 下の食べ物の高さが決まってから測る */
+  fitTrayWidth();
+  applyHintClasses();   /* 回転などで作り直しても表示中のヒントを付け直す */
 }
 function foodCols() {
   if (landscape()) return Math.min(count, 10);
@@ -1057,25 +1235,28 @@ function renderFoodBar() {
   var itemBasis = "calc((100% - " + (cols - 1) + " * .4vmin) / " + cols + ")";
   /* 横画面で1〜2このときは、エリア全幅に広げず中身の大きさに合わせる */
   if (landscape() && count <= 2) {
-    itemBasis = "min(46dvh, 48vw)";
-    bar.style.width = "min(100%, calc(" + (count * 46) + "dvh + 4vmin))";
+    itemBasis = "min(38dvh, 48vw)";
+    bar.style.width = "min(100%, calc(" + (count * 38) + "dvh + 4vmin))";
     bar.style.alignSelf = "center";
   } else {
     bar.style.width = "";
     bar.style.alignSelf = "";
   }
   var imgH;
-  /* 横画面はもどるボタンの行をなくしたぶん、食べ物も少し大きくする
-     （残りの空いた高さはキャラクター側に回る） */
-  if (landscape()) imgH = count <= 2 ? "22dvh" : count <= 5 ? "20dvh" : "17.5dvh";
-  else if (rows <= 1) imgH = "min(28dvh, 46vw)";
-  else if (rows === 2) imgH = cols <= 2 ? "min(18dvh, 42vw)" : "min(15dvh, 30vw)";
-  else imgH = "min(12.5dvh, 23vw)";
+  /* 下段の食べ物ははっきり小さくする（画像の幅76%と合わせて約4分の3）。
+     お皿（トレー）に対して大きすぎるとドラッグ中に置く先が見えず
+     操作しづらいため。空いた高さはキャラクター側に回る。
+     押せる範囲（項目の幅）はそのまま。名前ラベルは文字が読める
+     大きさを保ちながら少しだけ小さくする */
+  if (landscape()) imgH = count <= 2 ? "14dvh" : count <= 5 ? "12.5dvh" : "11dvh";
+  else if (rows <= 1) imgH = "min(17dvh, 28vw)";
+  else if (rows === 2) imgH = cols <= 2 ? "min(11.5dvh, 26vw)" : "min(9.5dvh, 19vw)";
+  else imgH = "min(8dvh, 14.5vw)";
   bar.style.setProperty("--bar-img-h", imgH);
   var nameSize = uniformNameSize(landscape()
-    ? (cols <= 2 ? "5.4dvh" : cols <= 5 ? "4.8dvh" : "4.2dvh")
-    : (cols <= 2 ? "6.5vmin" : cols === 3 ? "5.6vmin" : cols === 4 ? "5vmin" :
-       cols <= 5 ? "4.6vmin" : "3.8vmin"), cols);
+    ? (cols <= 2 ? "4.2dvh" : cols <= 5 ? "3.8dvh" : "3.4dvh")
+    : (cols <= 2 ? "5.1vmin" : cols === 3 ? "4.4vmin" : cols === 4 ? "4vmin" :
+       cols <= 5 ? "3.6vmin" : "3.1vmin"), cols, 76);
   menu.forEach(function (f) {
     var doneAll = placed.every(function (p) { return p[f.id]; });
     var d = document.createElement("button");
@@ -1096,10 +1277,12 @@ function renderFoodBar() {
     d.addEventListener("pointerdown", function (e) { startDrag(e, f); });
     bar.appendChild(d);
   });
+  applyHintClasses();   /* 作り直しても表示中のヒントを付け直す */
 }
 function showServe() {
   show("serve");
   renderServe();
+  armHint();   /* 配膳画面に入って5秒無操作で最初のヒント */
 }
 function allDone() {
   return placed.every(function (p) {
@@ -1107,10 +1290,93 @@ function allDone() {
   });
 }
 
+/* ---------- 無操作ヒント ----------
+   配膳画面で最後の操作から5秒操作がなければ、まだ全員に配れていない
+   食べ物を1つ選び、下段のその食べ物を跳ねさせ、その食べ物がまだ
+   乗っていないキャラクター1人を濃い青の枠で点滅させる。
+   タップ・ドラッグを始めたらすぐに消し、指を離してから5秒数え直すので、
+   置けたら消えて、また5秒無操作で次のヒントが出る。
+   メニュー・設定・できた画面と、トレー拡大表示中は出さない */
+var HINT_DELAY = 5000;
+var hintTimer = null;
+var hintFoodId = null;    /* 表示中のヒントの食べ物（なければ null） */
+var hintCharIdx = -1;     /* 表示中のヒントの置く先 */
+function clearHint() {
+  hintFoodId = null;
+  hintCharIdx = -1;
+  var shown = document.querySelectorAll(".food-item.hint, .char.hint");
+  for (var i = 0; i < shown.length; i++) shown[i].classList.remove("hint");
+}
+function applyHintClasses() {
+  if (!hintFoodId || hintCharIdx < 0) return;
+  var items = $("food-bar").children;
+  for (var i = 0; i < items.length; i++) {
+    items[i].classList.toggle("hint", items[i].dataset.food === hintFoodId);
+  }
+  var cards = $("serve-chars").children;
+  for (var j = 0; j < cards.length; j++) {
+    cards[j].classList.toggle("hint", j === hintCharIdx);
+  }
+}
+function disarmHint() {
+  if (hintTimer) clearTimeout(hintTimer);
+  hintTimer = null;
+  clearHint();
+}
+/* ヒントを消して、5秒無操作で出す予約をし直す。
+   配膳画面でない・ドラッグ中・拡大表示中・全部配り終わったときは予約しない */
+function armHint() {
+  disarmHint();
+  if (screen !== "serve" || !menu.length || drag || zoomState || allDone()) return;
+  hintTimer = setTimeout(showHint, HINT_DELAY);
+}
+function showHint() {
+  hintTimer = null;
+  if (screen !== "serve" || drag || zoomState || longPress || document.hidden) {
+    armHint();   /* 出せない状態なら、また5秒待ってから */
+    return;
+  }
+  /* タップで選択中の食べ物があればそれを優先し、なければ
+     まだ全員に配れていない最初の食べ物を選ぶ */
+  var food = null;
+  if (selectedFood && !placed.every(function (p) { return p[selectedFood.id]; })) {
+    food = selectedFood;
+  } else {
+    for (var i = 0; i < menu.length; i++) {
+      if (!placed.every(function (p) { return p[menu[i].id]; })) { food = menu[i]; break; }
+    }
+  }
+  if (!food) return;   /* 全部配り終わっている */
+  var idx = -1;
+  for (var c = 0; c < CHAR_COUNT; c++) {
+    if (!placed[c][food.id]) { idx = c; break; }
+  }
+  if (idx < 0) return;
+  hintFoodId = food.id;
+  hintCharIdx = idx;
+  applyHintClasses();
+}
+/* 操作を始めたらすぐにヒントを止める（指を押している間は出さない）。
+   指を離したら5秒数え直す。ドラッグ終了・配膳・拡大を閉じる処理でも
+   armHint するので、置いた直後から数えても同じになる */
+document.addEventListener("pointerdown", function () {
+  if (screen === "serve") disarmHint();
+}, true);
+window.addEventListener("pointerup", function () {
+  if (screen === "serve") armHint();
+});
+window.addEventListener("pointercancel", function () {
+  if (screen === "serve") armHint();
+});
+document.addEventListener("keydown", function () {
+  if (screen === "serve") armHint();
+});
+
 /* drag & drop */
 var drag = null;
 function startDrag(e, food) {
   if (drag || zoomState || screen !== "serve") return;   /* 別指の同時タッチで壊れない */
+  disarmHint();        /* ドラッグを始めたらヒントはすぐに止める */
   cancelLongPress();   /* ドラッグが始まったら長押し拡大はしない */
   e.preventDefault();
   var ghost = $("ghost");
@@ -1126,19 +1392,33 @@ function moveGhost(x, y) {
   var g = $("ghost");
   g.style.left = x + "px"; g.style.top = y + "px";
 }
+/* 置く先の当たり判定は甘くする。キャラクターの枠の外でも、近くで離せば
+   一番近いキャラクターのトレーに乗る。ドラッグ中の食べ物は指より上に
+   出るので、食べ物をトレーに合わせると指は枠の下（食べ物バーの上）に
+   なりがちで、枠の内側だけだと置けずに失敗してしまうため。
+   段の間の余白や左右の端で離した場合も同じく一番近い子に乗る */
 function charAt(x, y) {
   var cards = $("serve-chars").children;
+  var nearest = null, nearestDist = Infinity;
   for (var i = 0; i < cards.length; i++) {
     var r = cards[i].getBoundingClientRect();
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return cards[i];
+    var dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+    var dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    var dist = Math.hypot(dx, dy);
+    if (dist < nearestDist) { nearestDist = dist; nearest = cards[i]; }
   }
-  return null;
+  var reach = Math.max(48, Math.min(96, window.innerHeight * 0.09));
+  return nearestDist <= reach ? nearest : null;
 }
 function onDragMove(e) {
   if (!drag) return;
   e.preventDefault();
   moveGhost(e.clientX, e.clientY);
-  var card = charAt(e.clientX, e.clientY);
+  /* 押し始めた場所（食べ物バー）も判定の範囲内なので、少し動くまでは
+     置く先を光らせない */
+  var moved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+  var card = moved >= 12 ? charAt(e.clientX, e.clientY) : null;
   if (drag.hot && drag.hot !== card) drag.hot.classList.remove("hot");
   drag.hot = card;
   if (card) card.classList.add("hot");
@@ -1154,16 +1434,17 @@ function onDragEnd(e) {
   if (drag.hot) drag.hot.classList.remove("hot");
   $("ghost").style.display = "none";
   drag = null;
-  if (card) {
-    placeFood(Number(card.dataset.index), food, e.clientX, e.clientY);
-    return;
-  }
   if (moved < 12) {
-    /* tap: say the name and select it, then tap a person to place */
+    /* tap: say the name and select it, then tap a person to place.
+       食べ物バーも広げた判定の範囲内なので、タップは配膳にしない */
     selectedFood = selectedFood && selectedFood.id === food.id ? null : food;
     speak(foodName(food));
     renderFoodBar();
+    armHint();   /* タップ選択のあと5秒無操作で、選択中の食べ物のヒント */
+    return;
   }
+  if (card) placeFood(Number(card.dataset.index), food, e.clientX, e.clientY);
+  else armHint();   /* 置けなかったドラッグのあとも5秒数え直す */
 }
 function sparkle(x, y) {
   for (var i = 0; i < 6; i++) {
@@ -1261,8 +1542,11 @@ window.addEventListener("resize", function () {
 document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
 /* バックグラウンドへ回る前に途中経過を保存し直す */
 document.addEventListener("visibilitychange", function () {
-  if (document.hidden && (screen === "menu" || screen === "serve")) {
-    saveRoundState(screen);
+  if (document.hidden) {
+    disarmHint();   /* バックグラウンドでヒントを出さない */
+    if (screen === "menu" || screen === "serve") saveRoundState(screen);
+  } else if (screen === "serve") {
+    armHint();      /* 戻ってきてから5秒無操作でヒント */
   }
 });
 window.addEventListener("pagehide", function () {
